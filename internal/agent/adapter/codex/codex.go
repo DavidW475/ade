@@ -197,6 +197,7 @@ type parser struct {
 	started  map[string]bool // tool calls for which a tool_call was already sent
 	last     usage           // cumulative usage up to the previous turn
 	initDone bool
+	now      func() time.Time // for tests; default time.Now
 }
 
 func (p *parser) line(raw []byte) {
@@ -371,7 +372,11 @@ func (p *parser) turnDone(u *usage, errMsg string) {
 	p.sink.Emit(adapter.TypeCost, c)
 	if errMsg != "" {
 		text, _ := adapter.Truncate(errMsg, adapter.MaxText)
-		kind, resets := adapter.ClassifyLimit(errMsg, time.Now())
+		now := time.Now
+		if p.now != nil {
+			now = p.now
+		}
+		kind, resets := adapter.ClassifyLimit(errMsg, now())
 		p.sink.Emit(adapter.TypeError, adapter.Error{Message: text, Turn: true, Limit: kind, ResetsAt: resets})
 	}
 	p.sink.TurnDone()

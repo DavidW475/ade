@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/DavidW475/ade/internal/agent/adapter"
 )
@@ -211,4 +212,21 @@ func TestParseLimitTurnError(t *testing.T) {
 	if !last.Turn || last.Limit != adapter.LimitUsage || last.ResetsAt == nil {
 		t.Errorf("turn error = %+v", last)
 	}
+}
+
+func TestParseLimitResetTime(t *testing.T) {
+	now := time.Date(2026, 11, 28, 14, 0, 0, 0, time.UTC)
+	s := &recSink{}
+	p := &parser{sink: s, started: map[string]bool{}, now: func() time.Time { return now }}
+	p.line([]byte(`{"type":"turn.failed","error":{"message":"You've hit your usage limit. Try again in 2 hours 5 minutes."}}`))
+	for _, e := range s.events {
+		if v, ok := e.payload.(adapter.Error); ok {
+			want := now.Add(2*time.Hour + 5*time.Minute)
+			if v.ResetsAt == nil || !v.ResetsAt.Equal(want) {
+				t.Fatalf("resets_at = %v, want %v", v.ResetsAt, want)
+			}
+			return
+		}
+	}
+	t.Fatal("no error event")
 }

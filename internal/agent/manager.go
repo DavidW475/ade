@@ -597,12 +597,19 @@ func (m *Manager) TurnError(ctx context.Context, id string) (*adapter.Error, err
 		return nil, err
 	}
 	var userSeq int64
+	found := false
 	for _, e := range msgs {
 		var msg adapter.Message
 		if json.Unmarshal(e.Payload, &msg) == nil && msg.Role == "user" {
 			userSeq = e.Seq
+			found = true
 			break
 		}
+	}
+	if !found && len(msgs) > 0 {
+		// The current turn has more messages than the window: the newest user message is
+		// older, so everything before the window's oldest event belongs to earlier turns.
+		userSeq = msgs[len(msgs)-1].Seq
 	}
 	errs, err := m.opts.Store.LastEvents(ctx, id, adapter.TypeError, 50)
 	if err != nil {

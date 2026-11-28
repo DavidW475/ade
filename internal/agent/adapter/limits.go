@@ -9,8 +9,8 @@ import (
 
 var (
 	usageRe      = regexp.MustCompile(`(?i)hit your[a-z0-9 \-]{0,40}limit|usage limit reached|usage limit`)
-	rateRe       = regexp.MustCompile(`(?i)rate_limit_error|rate limit|too many requests|\b429\b`)
-	overloadRe   = regexp.MustCompile(`(?i)overloaded_error|\boverloaded\b|\b529\b`)
+	rateRe       = regexp.MustCompile(`(?i)rate_limit_error|rate limit|too many requests|(?:api error|status|http|code)\W{0,3}429\b`)
+	overloadRe   = regexp.MustCompile(`(?i)overloaded_error|api error\W{0,3}(?:529\b|overloaded)|(?:status|http|code)\W{0,3}529\b`)
 	epochRe      = regexp.MustCompile(`\|(\d{10})\b`)
 	resetsRe     = regexp.MustCompile(`(?i)resets?\s+(?:(mon|tue|wed|thu|fri|sat|sun)[a-z]*\.?,?\s+)?(\d{1,2})(?::(\d{2}))?\s*(am|pm)(?:\s*\(([^)]+)\))?`)
 	tryAgainRe   = regexp.MustCompile(`(?i)try again in\s+(.*)`)
