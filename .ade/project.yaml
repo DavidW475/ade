@@ -12,3 +12,17 @@ adapter: claude
 setup:
   - go mod download
   - npm ci --prefix web --no-audit --no-fund
+
+# Factory runs from GitHub issues: label an issue with "ade:feature" and ADE starts the
+# feature factory for it (plan → approval → implementation → review and tests → approval → PR
+# with "Closes #N"). Only issues written by the maintainer start runs: the issue text is the
+# agent's task, and anybody can open an issue in a public repository.
+triggers:
+  - name: features
+    factory: feature
+    sandbox: true
+    github_issues:
+      label: "ade:feature"
+      authors: [DavidW475]
+      interval: 5m
+      comment: true
