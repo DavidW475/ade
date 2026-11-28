@@ -693,3 +693,30 @@ func TestTurnError(t *testing.T) {
 	m.emit(sess.ID, adapter.TypeError, adapter.Error{Message: "boom", Turn: true})
 	check("boom")
 }
+
+func TestTurnErrorLongTurn(t *testing.T) {
+	e := setup(t, "")
+	ws, err := e.ws.Create(e.ctx, e.project.ID, workspace.CreateOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	sess := &store.Session{ID: "turnerr2", WorkspaceID: ws.ID, Adapter: "fake", Status: store.SessionIdle}
+	if err := e.st.CreateSession(e.ctx, sess); err != nil {
+		t.Fatal(err)
+	}
+	m := e.newManager()
+	defer m.Close()
+	m.emit(sess.ID, adapter.TypeMessage, adapter.Message{Role: "user", Text: "go"})
+	m.emit(sess.ID, adapter.TypeError, adapter.Error{Message: "limit", Turn: true, Limit: adapter.LimitUsage})
+	m.emit(sess.ID, adapter.TypeMessage, adapter.Message{Role: "user", Text: "continue"})
+	for i := 0; i < 250; i++ {
+		m.emit(sess.ID, adapter.TypeMessage, adapter.Message{Role: "assistant", Text: "step"})
+	}
+	te, err := m.TurnError(e.ctx, sess.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if te != nil {
+		t.Fatalf("TurnError = %+v, want nil (error of an earlier turn)", te)
+	}
+}

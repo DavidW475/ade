@@ -492,3 +492,18 @@ ones as *superseded by ADR-xxx* instead of deleting them.
   supported. With a token that allows writing, agents can write through MCP tools; the docs
   recommend read-only tokens and `ask` rules. Every process in the container can use the
   configured servers through the proxy, like the provider APIs.
+
+## ADR-028: Usage limits make a factory step wait (run status `limited`)
+
+- **Context:** when a CLI turn ended with an error such as the Claude subscription limit, the
+  runner took the error text as the role's answer, spent the correction rounds on it and failed
+  with a misleading "no valid JSON" (#126).
+- **Decision:** an error that ends a turn (`turn` flag on the `error` event) is never an answer:
+  the step fails with the CLI's message and no correction is requested. Errors classified as
+  usage, rate or overload limits (`limit` on the event, optional `resets_at`) put the step into a
+  waiting state instead: the run gets the status `limited`, the step stores `wait_until`, and the
+  same session is resumed after the reset time (+1 min) or after a backoff (5 min doubling up to
+  60 min). After 8 waits the step fails with the limit message. The wait is stored in SQLite and
+  survives a daemon restart; waiting time does not count towards `max_duration`.
+- **Consequences:** classification is best effort on message texts of the CLIs, which are not a
+  stable API; an unknown text fails with the real message, which is the safe direction.

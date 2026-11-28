@@ -599,7 +599,17 @@ func (r *Runner) next(ctx context.Context, run *store.Run) error {
 	return r.opts.Store.UpdateRun(ctx, run.ID, store.RunUpdate{Current: store.Ptr(run.Current + 1), Status: store.Ptr(store.RunRunning)})
 }
 
+// statusRecorder collects the status wishes of members of a parallel group, so that the group
+// writes the run status once instead of flipping it per member.
+type statusRecorder struct{ limited bool }
+
+type recorderKey struct{}
+
 func (r *Runner) setStatus(ctx context.Context, run *store.Run, status string) {
+	if rec, ok := ctx.Value(recorderKey{}).(*statusRecorder); ok {
+		rec.limited = rec.limited || status == store.RunLimited
+		return
+	}
 	if run.Status == status {
 		return
 	}
@@ -805,7 +815,8 @@ func (r *Runner) stepGroup(ctx context.Context, run *store.Run, f *Factory) (boo
 		next := members[len(members)-1].Index + 1
 		return true, r.opts.Store.UpdateRun(ctx, run.ID, store.RunUpdate{Current: &next, Status: store.Ptr(store.RunRunning)})
 	}
-	more, paused, limited := false, false, false
+	more, paused := false, false
+	rec := &statusRecorder{}
 	for _, m := range members {
 		def := f.step(m.Name)
 		if def == nil {
@@ -832,14 +843,13 @@ func (r *Runner) stepGroup(ctx context.Context, run *store.Run, f *Factory) (boo
 			}
 			more = true
 		case store.StepRunning:
-			mm, err := r.checkRole(ctx, run, f, m)
+			mm, err := r.checkRole(context.WithValue(ctx, recorderKey{}, rec), run, f, m)
 			if err != nil {
 				return false, &stepError{m.Name, err}
 			}
 			if s, _ := r.opts.Store.GetSession(ctx, m.SessionID); s != nil && s.Status == store.SessionPaused {
 				paused = true
 			}
-			limited = limited || run.Status == store.RunLimited
 			more = more || mm
 		case store.StepDone, store.StepSkipped:
 		default:
@@ -848,7 +858,7 @@ func (r *Runner) stepGroup(ctx context.Context, run *store.Run, f *Factory) (boo
 	}
 	if paused {
 		r.setStatus(ctx, run, store.RunPaused)
-	} else if limited {
+	} else if rec.limited {
 		r.setStatus(ctx, run, store.RunLimited)
 	} else {
 		r.setStatus(ctx, run, store.RunRunning)

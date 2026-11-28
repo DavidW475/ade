@@ -27,6 +27,8 @@ func TestClassifyLimit(t *testing.T) {
 		{"codex", "You've hit your usage limit. Try again in 2 hours 5 minutes.", now, LimitUsage, in(2*time.Hour + 5*time.Minute)},
 		{"max turns", "turn ended with an error (error_max_turns)", now, "", nil},
 		{"prompt too long", "Prompt is too long", now, "", nil},
+		{"line number", "panic at main.go:429", now, "", nil},
+		{"buffer", "buffer overloaded", now, "", nil},
 		{"context limit", "context limit exceeded", now, "", nil},
 	}
 	for _, tt := range tests {
