@@ -37,6 +37,8 @@ Global settings of the daemon. Changes take effect after a restart of the daemon
 | `pricing.<name>.output` | number | built-in table | USD per million output tokens. |
 | `pricing.<name>.cache_read` | number | built-in table | USD per million tokens read from the prompt cache. |
 | `pricing.<name>.cache_write` | number | built-in table | USD per million tokens written to the prompt cache. |
+| `mcp.<name>.url` | string | – | Remote MCP server (streamable HTTP, `https://` only) for Claude Code agents, e.g. `https://api.githubcopilot.com/mcp/`. `<name>` (lowercase letters, digits, `_`, `-`) becomes part of the tool names (`mcp__<name>__<tool>`). Read-only factory roles and adapters without the approval hook (codex) get no MCP servers. |
+| `mcp.<name>.token` | string | – | Reference (`env:VAR` or `file:PATH`) to a token sent as `Authorization: Bearer`. In the sandbox the egress proxy inserts it and the container only knows `http://proxy:8080/m/<name>`; locally Claude Code gets it through an environment variable, never as an argument. |
 | `defaults.adapter` | string | `claude` | Adapter for new agents when neither the dashboard nor `project.yaml` sets one. |
 | `defaults.sandbox` | bool | `true` | New workspaces run in the Docker sandbox (can be switched per start). |
 | `ide.binary` | path | – | Own openvscode-server binary. Empty: ADE downloads the pinned version on first use and verifies its checksum (ADR-012). |

@@ -83,6 +83,13 @@ func (a *Adapter) Command(spec adapter.Spec) (*adapter.Cmd, error) {
 		// allow skips the CLI's question, deny blocks even with bypassPermissions.
 		args = append(args, "--settings", approval.HookSettings(spec.Hook.Command, spec.Hook.Timeout))
 	}
+	if len(spec.MCP) > 0 {
+		cfg, err := mcpConfig(spec.MCP)
+		if err != nil {
+			return nil, err
+		}
+		args = append(args, "--mcp-config", cfg)
+	}
 	if spec.ResumeID != "" {
 		if strings.HasPrefix(spec.ResumeID, "-") {
 			return nil, fmt.Errorf("invalid resume ID %q", spec.ResumeID)
@@ -310,4 +317,27 @@ func contentText(raw json.RawMessage) string {
 		}
 	}
 	return strings.Join(parts, "\n")
+}
+
+// mcpConfig builds the JSON for --mcp-config. Tokens are referenced as ${VAR}; Claude Code
+// expands them from its environment.
+func mcpConfig(servers []adapter.MCPServer) (string, error) {
+	type server struct {
+		Type    string            `json:"type"`
+		URL     string            `json:"url"`
+		Headers map[string]string `json:"headers,omitempty"`
+	}
+	out := map[string]server{}
+	for _, m := range servers {
+		if m.Name == "" || strings.ContainsAny(m.Name, " \t\n") || m.URL == "" {
+			return "", fmt.Errorf("invalid MCP server %q", m.Name)
+		}
+		srv := server{Type: "http", URL: m.URL}
+		if m.TokenEnv != "" {
+			srv.Headers = map[string]string{"Authorization": "Bearer ${" + m.TokenEnv + "}"}
+		}
+		out[m.Name] = srv
+	}
+	data, err := json.Marshal(map[string]any{"mcpServers": out})
+	return string(data), err
 }

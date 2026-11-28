@@ -113,6 +113,10 @@ func TestLoadRejectsInvalid(t *testing.T) {
 		"price-negative":     "pricing:\n  gpt-5: { input: -1 }\n",
 		"oauth-openai":       "providers:\n  openai: { oauth_token: env:X }\n",
 		"oauth-and-key":      "providers:\n  anthropic: { api_key: env:A, oauth_token: env:B }\n",
+		"mcp-http":           "mcp:\n  github: { url: http://api.githubcopilot.com/mcp/ }\n",
+		"mcp-name":           "mcp:\n  GitHub: { url: https://api.githubcopilot.com/mcp/ }\n",
+		"mcp-userinfo":       "mcp:\n  gh: { url: https://u:p@example.com/mcp }\n",
+		"mcp-plain-token":    "mcp:\n  gh: { url: https://example.com/mcp, token: ghp_abc }\n",
 	}
 	for name, content := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -242,5 +246,18 @@ func TestProviderResolveSecret(t *testing.T) {
 	}
 	if (Provider{}).Configured() || !(Provider{OAuthToken: "env:X"}).Configured() {
 		t.Error("Configured")
+	}
+}
+
+func TestLoadMCP(t *testing.T) {
+	home := setHome(t)
+	path := filepath.Join(home, "config.yaml")
+	writeFile(t, path, "mcp:\n  github:\n    url: https://api.githubcopilot.com/mcp/\n    token: file:~/.config/ade/secrets/github-mcp-token\n  docs: { url: https://example.com/mcp }\n")
+	cfg, err := Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if g := cfg.MCP["github"]; g.URL != "https://api.githubcopilot.com/mcp/" || g.Token != "file:~/.config/ade/secrets/github-mcp-token" || cfg.MCP["docs"].Token != "" {
+		t.Fatalf("MCP = %#v", cfg.MCP)
 	}
 }

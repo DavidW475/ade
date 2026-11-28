@@ -39,6 +39,13 @@ models:
 #   claude-opus-5-5: { input: 4, output: 20, cache_read: 0.4, cache_write: 5 }
 #   gpt-5.3-codex:   { input: 1.75, output: 14, cache_read: 0.175 }
 
+# Remote MCP servers for Claude Code agents (tools mcp__<name>__…). The token is a reference;
+# in the sandbox the egress proxy inserts it. Prefer read-only tokens.
+# mcp:
+#   github:
+#     url: https://api.githubcopilot.com/mcp/
+#     token: file:~/.config/ade/secrets/github-mcp-token
+
 defaults:
   adapter: claude
   # Create new workspaces in the Docker sandbox (can be switched per start in the dashboard).
