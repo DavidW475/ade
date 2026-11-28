@@ -934,6 +934,21 @@ func (r *Runner) checkRole(ctx context.Context, run *store.Run, f *Factory, st s
 		r.log.Info("role resumed after interruption", "run", run.ID, "session", st.SessionID)
 		return false, nil
 	}
+	if v.Status == store.SessionFailed {
+		// The CLI exits non-zero after a failed turn (Codex): use the turn error, not the
+		// exit status.
+		if te, err := r.opts.Agents.TurnError(ctx, st.SessionID); err == nil && te != nil {
+			if te.Limit != "" && v.Resumable {
+				if err := r.waitForLimit(ctx, run, st, te); errors.Is(err, errLimitWait) {
+					r.setStatus(ctx, run, store.RunLimited)
+					return false, nil
+				} else if err != nil {
+					return false, err
+				}
+			}
+			return false, fmt.Errorf("role %s failed: %s", st.Role, te.Message)
+		}
+	}
 	msg := "the session ended with " + v.Status
 	if v.Error != "" {
 		msg += ": " + v.Error
@@ -1040,7 +1055,7 @@ func (r *Runner) resumeAfterLimit(ctx context.Context, run *store.Run, st store.
 	case v.Resumable:
 		// Empty: the manager uses its resume prompt.
 	default:
-		return fmt.Errorf("role %s cannot be resumed after the usage limit: %s", st.Role, st.Error)
+		return fmt.Errorf("role %s cannot be resumed after the limit: %s", st.Role, st.Error)
 	}
 	if _, err := r.opts.Agents.Input(ctx, st.SessionID, text); err != nil {
 		return fmt.Errorf("resume role %s after the limit: %w", st.Role, err)
