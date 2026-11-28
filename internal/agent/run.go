@@ -174,6 +174,11 @@ func (r *run) execute(ctx context.Context, a adapter.Adapter, ws *store.Workspac
 			m.log.Error("store session", "session", r.id, "err", err)
 		}
 	}
+	if m.opts.MCP != nil && !r.readOnly && r.caps.Approvals {
+		servers, env := m.opts.MCP(r.sandbox)
+		spec.MCP = servers
+		extra = append(extra, env...)
+	}
 	if reason := r.checkBudget(ctx, false); reason != "" {
 		return store.SessionPaused, reason, nil
 	}

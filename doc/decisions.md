@@ -475,3 +475,20 @@ ones as *superseded by ADR-xxx* instead of deleting them.
   subscription through the proxy; usage limits and terms of use of the subscription apply. Costs
   in the dashboard are estimates at API prices. If Anthropic changes the token format or the
   beta flag, the proxy needs an update.
+
+## ADR-027: Remote MCP servers from the global configuration, tokens in the proxy
+
+- **Context:** in the sandbox Claude Code sees neither the user's `~/.claude.json` nor Docker, so
+  MCP servers configured on the host are missing (#116). Tokens for them must not enter the
+  container, and a project repository must not be able to point agents at arbitrary servers
+  with the user's tokens.
+- **Decision:** `mcp` in the global `config.yaml` names remote MCP servers (streamable HTTP,
+  `https` only) with a token reference. ADE passes them to Claude Code with `--mcp-config`. In the
+  sandbox the URL is `http://proxy:8080/m/<name>` and the egress proxy inserts the token; locally
+  the token goes through an environment variable (`${VAR}` in the header), never as an argument.
+  Only adapters with the approval hook get MCP servers, so every MCP call passes through the
+  approval rules; read-only factory roles get none.
+- **Consequences:** stdio MCP servers (local processes) and per-project MCP servers are not
+  supported. With a token that allows writing, agents can write through MCP tools; the docs
+  recommend read-only tokens and `ask` rules. Every process in the container can use the
+  configured servers through the proxy, like the provider APIs.

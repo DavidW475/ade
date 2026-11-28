@@ -8,6 +8,10 @@ section of each version as release notes.
 
 ### Added
 
+- **MCP servers for agents** (M11, ADR-027): `mcp` in `config.yaml` names remote MCP servers (e.g.
+  GitHub) with a token reference. Claude Code agents get them via `--mcp-config`; in the sandbox the
+  egress proxy forwards `/m/<name>` and inserts the token, the container never sees it. MCP calls go
+  through the approvals; read-only factory roles get no MCP servers (#116).
 - **Claude subscription in the sandbox** (M11, ADR-026): `providers.anthropic.oauth_token` takes a
   token from `claude setup-token`. In the sandbox the egress proxy sends it as `Authorization:
   Bearer`, the container only sees a placeholder, and tokens are counted as with an API key;

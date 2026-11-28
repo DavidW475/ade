@@ -69,3 +69,34 @@ func TestAPIKeySandboxUnchanged(t *testing.T) {
 		t.Fatalf("sandbox env = %q", env)
 	}
 }
+
+func TestAgentMCP(t *testing.T) {
+	dir := t.TempDir()
+	token := filepath.Join(dir, "gh")
+	if err := os.WriteFile(token, []byte("ghp-secret\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cfg := &config.Config{MCP: map[string]config.MCPServer{
+		"github":  {URL: "https://api.githubcopilot.com/mcp/", Token: "file:" + token},
+		"public":  {URL: "https://example.com/mcp"},
+		"missing": {URL: "https://example.org/mcp", Token: "file:" + filepath.Join(dir, "nope")},
+	}}
+	log := slog.New(slog.NewTextHandler(io.Discard, nil))
+
+	servers, env := agentMCP(cfg, log)(false)
+	if len(servers) != 2 || servers[0].Name != "github" || servers[0].TokenEnv != "ADE_MCP_TOKEN_GITHUB" || servers[1].Name != "public" || servers[1].TokenEnv != "" {
+		t.Fatalf("local servers = %+v", servers)
+	}
+	if !slices.Equal(env, []string{"ADE_MCP_TOKEN_GITHUB=ghp-secret"}) {
+		t.Fatalf("local env = %q", env)
+	}
+
+	servers, env = agentMCP(cfg, log)(true)
+	if len(servers) != 2 || servers[0].URL != "http://proxy:8080/m/github" || servers[0].TokenEnv != "" || env != nil {
+		t.Fatalf("sandbox servers = %+v, env = %q", servers, env)
+	}
+	px := proxyMCP(cfg, log)()
+	if px["github"].Token != "ghp-secret" || px["public"].URL != "https://example.com/mcp" || len(px) != 2 {
+		t.Fatalf("proxy MCP = %+v", px)
+	}
+}
