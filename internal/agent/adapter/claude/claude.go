@@ -22,6 +22,7 @@ import (
 	"os/exec"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/DavidW475/ade/internal/agent/adapter"
 	"github.com/DavidW475/ade/internal/approval"
@@ -187,6 +188,7 @@ type parser struct {
 	resumeID  string
 	lastTotal float64 // total_cost_usd is cumulative per process
 	initDone  bool
+	now       func() time.Time // for tests; default time.Now
 }
 
 func (p *parser) line(raw []byte) {
@@ -267,7 +269,12 @@ func (p *parser) result(l *line) {
 			msg = "turn ended with an error (" + l.Subtype + ")"
 		}
 		text, _ := adapter.Truncate(msg, adapter.MaxText)
-		p.sink.Emit(adapter.TypeError, adapter.Error{Message: text})
+		now := time.Now
+		if p.now != nil {
+			now = p.now
+		}
+		kind, resets := adapter.ClassifyLimit(msg, now())
+		p.sink.Emit(adapter.TypeError, adapter.Error{Message: text, Turn: true, Limit: kind, ResetsAt: resets})
 	}
 	p.sink.TurnDone()
 }

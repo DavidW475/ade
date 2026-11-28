@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/DavidW475/ade/internal/agent"
+	"github.com/DavidW475/ade/internal/agent/adapter"
 	"github.com/DavidW475/ade/internal/apperr"
 	"github.com/DavidW475/ade/internal/project"
 	"github.com/DavidW475/ade/internal/provider"
@@ -38,6 +39,20 @@ const (
 // missed status changes).
 const DefaultTick = 30 * time.Second
 
+// Waiting for usage and rate limits of the CLI (doc/factory.md).
+const (
+	// MaxLimitWaits is the number of waits per step after which a limit error fails the step.
+	MaxLimitWaits = 8
+	// limitMargin is added to the reset time from the message.
+	limitMargin = time.Minute
+	// defaultLimitBackoff is the first wait without a reset time; it doubles up to
+	// maxLimitBackoff.
+	defaultLimitBackoff = 5 * time.Minute
+	maxLimitBackoff     = time.Hour
+	// limitContinue is the instruction to a live session after the limit reset.
+	limitContinue = "The usage limit has reset. Continue where you left off and finish your task."
+)
+
 // Gates creates the approvals of the gates (approval.Service).
 type Gates interface {
 	RequestGate(ctx context.Context, a *store.Approval, decided func(*store.Approval)) error
@@ -56,6 +71,10 @@ type Options struct {
 	Logger  *slog.Logger
 	// Tick overrides DefaultTick (tests).
 	Tick time.Duration
+	// LimitBackoff overrides defaultLimitBackoff, LimitMargin limitMargin (tests; a margin of
+	// 0 means the default, a negative one none).
+	LimitBackoff time.Duration
+	LimitMargin  time.Duration
 }
 
 // Runner runs runs. Every progress of a run happens under its lock in advance; it is
@@ -694,6 +713,17 @@ func workTime(run *store.Run, now time.Time) time.Duration {
 		if st.EndedAt != nil {
 			end = *st.EndedAt
 		}
+		// Waiting for limits is not working time (WaitedMS includes the current wait).
+		if st.WaitedMS > 0 {
+			waited := time.Duration(st.WaitedMS) * time.Millisecond
+			if st.WaitUntil != nil {
+				waited -= max(st.WaitUntil.Sub(now), 0)
+			}
+			end = end.Add(-waited)
+			if end.Before(*st.StartedAt) {
+				end = *st.StartedAt
+			}
+		}
 		spans = append(spans, span{*st.StartedAt, end})
 	}
 	slices.SortFunc(spans, func(a, b span) int { return a.from.Compare(b.from) })
@@ -775,7 +805,7 @@ func (r *Runner) stepGroup(ctx context.Context, run *store.Run, f *Factory) (boo
 		next := members[len(members)-1].Index + 1
 		return true, r.opts.Store.UpdateRun(ctx, run.ID, store.RunUpdate{Current: &next, Status: store.Ptr(store.RunRunning)})
 	}
-	more, paused := false, false
+	more, paused, limited := false, false, false
 	for _, m := range members {
 		def := f.step(m.Name)
 		if def == nil {
@@ -809,6 +839,7 @@ func (r *Runner) stepGroup(ctx context.Context, run *store.Run, f *Factory) (boo
 			if s, _ := r.opts.Store.GetSession(ctx, m.SessionID); s != nil && s.Status == store.SessionPaused {
 				paused = true
 			}
+			limited = limited || run.Status == store.RunLimited
 			more = more || mm
 		case store.StepDone, store.StepSkipped:
 		default:
@@ -817,6 +848,8 @@ func (r *Runner) stepGroup(ctx context.Context, run *store.Run, f *Factory) (boo
 	}
 	if paused {
 		r.setStatus(ctx, run, store.RunPaused)
+	} else if limited {
+		r.setStatus(ctx, run, store.RunLimited)
 	} else {
 		r.setStatus(ctx, run, store.RunRunning)
 	}
@@ -830,6 +863,28 @@ func (r *Runner) checkRole(ctx context.Context, run *store.Run, f *Factory, st s
 	}
 	if err != nil {
 		return false, err
+	}
+	if st.WaitUntil != nil {
+		if v.Status == store.SessionStarting || v.Status == store.SessionRunning {
+			// Continued by hand during the wait: the wait is over.
+			rest := max(time.Until(*st.WaitUntil), 0)
+			if err := r.opts.Store.UpdateRunStep(ctx, run.ID, st.Row, store.StepUpdate{ClearWait: true, AddWaitedMS: -rest.Milliseconds(), Error: store.Ptr("")}); err != nil {
+				return false, err
+			}
+		} else {
+			if r.isClosing() {
+				return false, nil
+			}
+			if time.Now().Before(*st.WaitUntil) {
+				r.setStatus(ctx, run, store.RunLimited)
+				return false, nil
+			}
+			if err := r.resumeAfterLimit(ctx, run, st, v); err != nil {
+				return false, err
+			}
+			r.setStatus(ctx, run, store.RunRunning)
+			return false, nil
+		}
 	}
 	switch v.Status {
 	case store.SessionStarting, store.SessionRunning:
@@ -849,6 +904,10 @@ func (r *Runner) checkRole(ctx context.Context, run *store.Run, f *Factory, st s
 		err := r.completeRole(ctx, run, f, st, v)
 		if errors.Is(err, errFixRequested) {
 			r.setStatus(ctx, run, store.RunRunning)
+			return false, nil
+		}
+		if errors.Is(err, errLimitWait) {
+			r.setStatus(ctx, run, store.RunLimited)
 			return false, nil
 		}
 		return true, err
@@ -875,6 +934,17 @@ func (r *Runner) checkRole(ctx context.Context, run *store.Run, f *Factory, st s
 // completeRole saves the answer as an artifact, ends a waiting agent and completes the
 // step.
 func (r *Runner) completeRole(ctx context.Context, run *store.Run, f *Factory, st store.RunStep, v *agent.View) error {
+	// An error that ended the turn is not the role's answer: no artifact, no correction.
+	te, err := r.opts.Agents.TurnError(ctx, st.SessionID)
+	if err != nil {
+		return err
+	}
+	if te != nil {
+		if te.Limit != "" {
+			return r.waitForLimit(ctx, run, st, te)
+		}
+		return fmt.Errorf("role %s failed: %s", st.Role, te.Message)
+	}
 	if st.Output != "" {
 		text, err := r.opts.Agents.LastMessage(ctx, st.SessionID)
 		if err != nil {
@@ -906,6 +976,67 @@ func (r *Runner) completeRole(ctx context.Context, run *store.Run, f *Factory, s
 	}
 	r.log.Info("role done", "run", run.ID, "step", st.Name, "role", st.Role)
 	return nil
+}
+
+// errLimitWait: the role hit a usage or rate limit; the step waits and is resumed later.
+var errLimitWait = errors.New("waiting for a limit")
+
+// waitForLimit stores the time at which the session is resumed after a limit error: shortly
+// after the reset time from the message, otherwise with exponential backoff. After
+// MaxLimitWaits waits the step fails with the limit message.
+func (r *Runner) waitForLimit(ctx context.Context, run *store.Run, st store.RunStep, te *adapter.Error) error {
+	n := st.Waits + 1
+	if n > MaxLimitWaits {
+		return fmt.Errorf("role %s failed: %s (still limited after %d waits)", st.Role, te.Message, st.Waits)
+	}
+	now := time.Now()
+	margin := r.opts.LimitMargin
+	if margin == 0 {
+		margin = limitMargin
+	} else if margin < 0 {
+		margin = 0
+	}
+	backoff := r.opts.LimitBackoff
+	if backoff <= 0 {
+		backoff = defaultLimitBackoff
+	}
+	var until time.Time
+	text := "retrying at "
+	if te.ResetsAt != nil && te.ResetsAt.After(now) {
+		until = te.ResetsAt.Add(margin)
+		text = "resets "
+	} else {
+		until = now.Add(min(backoff<<(n-1), max(maxLimitBackoff, backoff)))
+	}
+	what := map[string]string{adapter.LimitUsage: "usage limit", adapter.LimitRate: "rate limit", adapter.LimitOverloaded: "overload"}[te.Limit]
+	msg := fmt.Sprintf("waiting for %s (%s%s): %s", what, text, until.UTC().Format("15:04 MST"), te.Message)
+	if err := r.opts.Store.UpdateRunStep(ctx, run.ID, st.Row, store.StepUpdate{
+		WaitUntil: &until, Waits: &n, AddWaitedMS: until.Sub(now).Milliseconds(), Error: &msg,
+	}); err != nil {
+		return err
+	}
+	r.log.Info("role hit a limit, waiting", "run", run.ID, "step", st.Name, "role", st.Role, "limit", te.Limit, "until", until, "wait", n)
+	return errLimitWait
+}
+
+// resumeAfterLimit continues the session of a step after its wait. The wait is only cleared
+// once the instruction is accepted: after a crash in between, the old error is not handled
+// a second time but the instruction is sent again.
+func (r *Runner) resumeAfterLimit(ctx context.Context, run *store.Run, st store.RunStep, v *agent.View) error {
+	var text string
+	switch {
+	case v.Live:
+		text = limitContinue
+	case v.Resumable:
+		// Empty: the manager uses its resume prompt.
+	default:
+		return fmt.Errorf("role %s cannot be resumed after the usage limit: %s", st.Role, st.Error)
+	}
+	if _, err := r.opts.Agents.Input(ctx, st.SessionID, text); err != nil {
+		return fmt.Errorf("resume role %s after the limit: %w", st.Role, err)
+	}
+	r.log.Info("role resumed after limit", "run", run.ID, "step", st.Name, "session", st.SessionID)
+	return r.opts.Store.UpdateRunStep(ctx, run.ID, st.Row, store.StepUpdate{ClearWait: true, Error: store.Ptr("")})
 }
 
 // step returns the step name of the definition (nil: does not exist).

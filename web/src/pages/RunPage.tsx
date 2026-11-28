@@ -262,7 +262,11 @@ function Execution({ run, step, latest }: { run: Run; step: RunStep; latest: boo
           {plan?.max_iterations ? ` (at most ${plan.max_iterations} passes, then ${plan.on_exhausted === "continue" ? "continue" : "error"})` : ""}.
         </p>
       )}
-      {validating && step.status !== "done" && step.error ? (
+      {step.kind === "role" && step.wait_until && step.status === "running" ? (
+        <Notice tone="warn" title={`Waiting for usage limit – resumes at ${formatTime(step.wait_until)}`}>
+          {step.error}
+        </Notice>
+      ) : validating && step.status !== "done" && step.error ? (
         <Notice tone={step.status === "running" ? "warn" : "bad"} title={`Check errors in artifact ${step.output ?? ""} – correction ${step.fixes ?? 0} of ${MAX_FIXES}`}>
           <code>{step.error}</code>
         </Notice>

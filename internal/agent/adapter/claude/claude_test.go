@@ -299,3 +299,37 @@ func TestCommandMCP(t *testing.T) {
 		t.Error("--mcp-config without servers")
 	}
 }
+
+func TestParseLimitError(t *testing.T) {
+	in := strings.Join([]string{
+		`not json`,
+		`{"type":"result","subtype":"success","is_error":true,"result":"You've hit your 5-hour limit · resets 5pm (UTC)"}`,
+		`{"type":"result","subtype":"error_max_turns","is_error":true,"errors":["too many turns"]}`,
+	}, "\n")
+	p := &parser{}
+	s := &recSink{}
+	p.sink = s
+	p.now = func() time.Time { return time.Date(2026, 11, 28, 14, 0, 0, 0, time.UTC) }
+	for _, l := range strings.Split(in, "\n") {
+		p.line([]byte(l))
+	}
+	var errs []adapter.Error
+	for _, e := range s.events {
+		if v, ok := e.payload.(adapter.Error); ok {
+			errs = append(errs, v)
+		}
+	}
+	if len(errs) != 3 {
+		t.Fatalf("errors = %+v", errs)
+	}
+	if errs[0].Turn {
+		t.Errorf("non-JSON line is no turn error: %+v", errs[0])
+	}
+	want := time.Date(2026, 11, 28, 17, 0, 0, 0, time.UTC)
+	if !errs[1].Turn || errs[1].Limit != adapter.LimitUsage || errs[1].ResetsAt == nil || !errs[1].ResetsAt.Equal(want) {
+		t.Errorf("limit error = %+v", errs[1])
+	}
+	if !errs[2].Turn || errs[2].Limit != "" {
+		t.Errorf("normal error = %+v", errs[2])
+	}
+}

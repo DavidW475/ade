@@ -113,6 +113,15 @@ stateDiagram-v2
 - Every step with `role` starts a **normal agent session** – everything about dashboard, sandbox,
   IDE, approvals and costs applies unchanged. The step is done when the agent finishes its turn;
   if the session ends with an error or is stopped, the run fails.
+- **Errors and limits:** if a role's last turn ends with an error of the CLI, that message is not
+  the role's answer: no artifact is saved, no correction is requested, and the step fails with
+  `role <name> failed: <message>`. Usage and rate limits (Claude subscription limit, API 429 /
+  `rate_limit_error`, `overloaded_error`, Codex usage limit) are different: the run gets the
+  status `limited` ("waiting for usage limit") and the step shows when it resumes. ADE resumes
+  the same session one minute after the reset time if the message names one (e.g. `resets 5pm
+  (UTC)`), otherwise with backoff (5, 10, 20, 40, then 60 minutes). After 8 waits of one step it
+  fails with the limit message. The wait is stored in SQLite and survives a daemon restart; it
+  does not count towards `max_duration`. Continuing the session by hand ends the wait.
 - All roles of a run work in the **same workspace** (one branch). Sandbox or not is chosen at
   start for the whole run.
 - **Read-only roles** (`permissions: read`) cannot change the workspace: in the sandbox they run

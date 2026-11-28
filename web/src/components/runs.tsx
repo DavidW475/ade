@@ -14,6 +14,7 @@ const runLabels: Record<RunStatus, [string, Tone]> = {
   running: ["running", "busy"],
   waiting: ["waiting for approval", "warn"],
   paused: ["paused (budget)", "warn"],
+  limited: ["waiting for usage limit", "warn"],
   done: ["done", "ok"],
   failed: ["failed", "bad"],
   canceled: ["canceled", "neutral"],

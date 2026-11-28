@@ -18,6 +18,7 @@ const (
 	RunRunning  = "running"  // a role is working (or about to start)
 	RunWaiting  = "waiting"  // waits for an approval at a gate
 	RunPaused   = "paused"   // budget of the running session exceeded
+	RunLimited  = "limited"  // waits for a usage or rate limit to reset
 	RunDone     = "done"     // all steps done
 	RunFailed   = "failed"   // a step failed
 	RunCanceled = "canceled" // canceled or denied at a gate
@@ -26,7 +27,7 @@ const (
 // RunActive reports whether a run is still going on.
 func RunActive(status string) bool {
 	switch status {
-	case RunRunning, RunWaiting, RunPaused:
+	case RunRunning, RunWaiting, RunPaused, RunLimited:
 		return true
 	}
 	return false
@@ -110,7 +111,13 @@ type RunStep struct {
 	Output     string `json:"output,omitempty"`
 	Error      string `json:"error,omitempty"`
 	// Fixes counts the correction rounds for an invalid structured artifact.
-	Fixes     int        `json:"fixes,omitempty"`
+	Fixes int `json:"fixes,omitempty"`
+	// WaitUntil is, while the step waits for a usage or rate limit, when its session is resumed.
+	WaitUntil *time.Time `json:"wait_until,omitempty"`
+	// Waits counts the waits for limits of this step.
+	Waits int `json:"waits,omitempty"`
+	// WaitedMS is the planned waiting time (milliseconds), not counted as working time.
+	WaitedMS  int64      `json:"waited_ms,omitempty"`
 	StartedAt *time.Time `json:"started_at,omitempty"`
 	EndedAt   *time.Time `json:"ended_at,omitempty"`
 }
@@ -203,7 +210,7 @@ func (s *Store) GetRun(ctx context.Context, id string) (*Run, error) {
 
 func (s *Store) runSteps(ctx context.Context, r *Run) error {
 	rows, err := s.db.QueryContext(ctx, `SELECT pos, idx, grp, iteration, name, kind, role, read_only, status, session_id,
-		approval_id, output, error, fixes, started_at, ended_at FROM run_steps WHERE run_id = ? ORDER BY pos, iteration, idx`, r.ID)
+		approval_id, output, error, fixes, wait_until, waits, waited_ms, started_at, ended_at FROM run_steps WHERE run_id = ? ORDER BY pos, iteration, idx`, r.ID)
 	if err != nil {
 		return err
 	}
@@ -211,13 +218,13 @@ func (s *Store) runSteps(ctx context.Context, r *Run) error {
 	r.Steps, r.History = []RunStep{}, nil
 	for rows.Next() {
 		var st RunStep
-		var started, ended sql.NullString
+		var started, ended, waitUntil sql.NullString
 		var grp sql.NullInt64
 		if err := rows.Scan(&st.Index, &st.Row, &grp, &st.Iteration, &st.Name, &st.Kind, &st.Role, &st.ReadOnly, &st.Status,
-			&st.SessionID, &st.ApprovalID, &st.Output, &st.Error, &st.Fixes, &started, &ended); err != nil {
+			&st.SessionID, &st.ApprovalID, &st.Output, &st.Error, &st.Fixes, &waitUntil, &st.Waits, &st.WaitedMS, &started, &ended); err != nil {
 			return err
 		}
-		st.StartedAt, st.EndedAt = nullTime(started), nullTime(ended)
+		st.StartedAt, st.EndedAt, st.WaitUntil = nullTime(started), nullTime(ended), nullTime(waitUntil)
 		if grp.Valid {
 			g := int(grp.Int64)
 			st.Group = &g
@@ -297,7 +304,7 @@ func (s *Store) ListRuns(ctx context.Context, f RunFilter) ([]*Run, error) {
 		where, args = append(where, "r.workspace_id = ?"), append(args, f.WorkspaceID)
 	}
 	if f.Active {
-		where = append(where, "r.status IN ('running', 'waiting', 'paused')")
+		where = append(where, "r.status IN ('running', 'waiting', 'paused', 'limited')")
 	}
 	q := `SELECT ` + runCols + ` FROM runs r`
 	if len(where) > 0 {
@@ -370,6 +377,12 @@ type StepUpdate struct {
 	ApprovalID *string
 	Error      *string
 	Fixes      *int
+	// WaitUntil sets wait_until; ClearWait resets it to NULL.
+	WaitUntil *time.Time
+	ClearWait bool
+	Waits     *int
+	// AddWaitedMS is added to waited_ms (may be negative).
+	AddWaitedMS int64
 	// Started and Ended set started_at and ended_at to now.
 	Started bool
 	Ended   bool
@@ -384,8 +397,12 @@ func (s *Store) UpdateRunStep(ctx context.Context, runID string, row int, u Step
 		error       = COALESCE(?4, error),
 		started_at  = CASE WHEN ?5 THEN strftime('%Y-%m-%dT%H:%M:%fZ', 'now') ELSE started_at END,
 		ended_at    = CASE WHEN ?6 THEN strftime('%Y-%m-%dT%H:%M:%fZ', 'now') ELSE ended_at END,
-		fixes       = COALESCE(?9, fixes)
-		WHERE run_id = ?7 AND idx = ?8`, u.Status, u.SessionID, u.ApprovalID, u.Error, u.Started, u.Ended, runID, row, u.Fixes)
+		fixes       = COALESCE(?9, fixes),
+		wait_until  = CASE WHEN ?10 THEN NULL ELSE COALESCE(?11, wait_until) END,
+		waits       = COALESCE(?12, waits),
+		waited_ms   = MAX(waited_ms + ?13, 0)
+		WHERE run_id = ?7 AND idx = ?8`, u.Status, u.SessionID, u.ApprovalID, u.Error, u.Started, u.Ended, runID, row, u.Fixes,
+		u.ClearWait, waitArg(u.WaitUntil), u.Waits, u.AddWaitedMS)
 	if err != nil {
 		return err
 	}
@@ -416,4 +433,12 @@ func (s *Store) RunOfApproval(ctx context.Context, approvalID string) (string, e
 		return "", nil
 	}
 	return id, err
+}
+
+// waitArg formats a time like the other timestamp columns (nil: NULL).
+func waitArg(t *time.Time) any {
+	if t == nil {
+		return nil
+	}
+	return t.UTC().Format("2006-01-02T15:04:05.000Z")
 }

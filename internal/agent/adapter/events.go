@@ -2,6 +2,7 @@ package adapter
 
 import (
 	"encoding/json"
+	"time"
 	"unicode/utf8"
 )
 
@@ -91,7 +92,20 @@ type Cost struct {
 // Error is the payload of TypeError.
 type Error struct {
 	Message string `json:"message"`
+	// Turn is set if the error ended the turn (the message is not an answer of the role).
+	Turn bool `json:"turn,omitempty"`
+	// Limit classifies usage, rate and overload limits (LimitUsage, LimitRate, LimitOverloaded).
+	Limit string `json:"limit,omitempty"`
+	// ResetsAt is the time the limit resets, if it could be read from the message.
+	ResetsAt *time.Time `json:"resets_at,omitempty"`
 }
+
+// Kinds of limit errors (Error.Limit).
+const (
+	LimitUsage      = "usage"
+	LimitRate       = "rate"
+	LimitOverloaded = "overloaded"
+)
 
 // MaxText is the maximum length of text fields in events (tool output, messages).
 const MaxText = 32 << 10

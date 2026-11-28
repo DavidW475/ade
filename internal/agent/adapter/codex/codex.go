@@ -26,6 +26,7 @@ import (
 	"os/exec"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/DavidW475/ade/internal/agent/adapter"
 )
@@ -230,7 +231,7 @@ func (p *parser) line(raw []byte) {
 	case "turn.completed":
 		p.turnDone(l.Usage, "")
 	case "turn.failed":
-		msg := "Durchgang fehlgeschlagen"
+		msg := "turn failed"
 		if l.Error != nil && l.Error.Message != "" {
 			msg = l.Error.Message
 		}
@@ -370,7 +371,8 @@ func (p *parser) turnDone(u *usage, errMsg string) {
 	p.sink.Emit(adapter.TypeCost, c)
 	if errMsg != "" {
 		text, _ := adapter.Truncate(errMsg, adapter.MaxText)
-		p.sink.Emit(adapter.TypeError, adapter.Error{Message: text})
+		kind, resets := adapter.ClassifyLimit(errMsg, time.Now())
+		p.sink.Emit(adapter.TypeError, adapter.Error{Message: text, Turn: true, Limit: kind, ResetsAt: resets})
 	}
 	p.sink.TurnDone()
 }

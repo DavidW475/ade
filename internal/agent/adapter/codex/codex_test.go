@@ -182,3 +182,33 @@ func TestCommand(t *testing.T) {
 		}
 	}
 }
+
+func TestParseLimitTurnError(t *testing.T) {
+	in := strings.Join([]string{
+		`{"type":"error","message":"Reconnecting... 1/5 (stream disconnected)"}`,
+		`{"type":"error","message":"stream failed"}`,
+		`{"type":"turn.failed","error":{"message":"You've hit your usage limit. Try again in 3 hours."}}`,
+	}, "\n")
+	s := &recSink{}
+	if err := New().Parse(strings.NewReader(in), s); err != nil {
+		t.Fatal(err)
+	}
+	var errs []adapter.Error
+	for _, e := range s.events {
+		if v, ok := e.payload.(adapter.Error); ok {
+			errs = append(errs, v)
+		}
+	}
+	if len(errs) == 0 {
+		t.Fatal("no errors")
+	}
+	for _, e := range errs[:len(errs)-1] {
+		if e.Turn {
+			t.Errorf("retry error is no turn error: %+v", e)
+		}
+	}
+	last := errs[len(errs)-1]
+	if !last.Turn || last.Limit != adapter.LimitUsage || last.ResetsAt == nil {
+		t.Errorf("turn error = %+v", last)
+	}
+}

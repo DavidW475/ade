@@ -587,6 +587,39 @@ func (m *Manager) LastMessage(ctx context.Context, id string) (string, error) {
 	return "", nil
 }
 
+// TurnError returns the error that ended the session's last turn (nil: the turn ended
+// normally or no turn ran). Errors of earlier turns do not count: every instruction (initial
+// prompt, input, resume) emits a user message, and only errors after the newest one are looked at.
+func (m *Manager) TurnError(ctx context.Context, id string) (*adapter.Error, error) {
+	m.flushHub(id)
+	msgs, err := m.opts.Store.LastEvents(ctx, id, adapter.TypeMessage, 200)
+	if err != nil {
+		return nil, err
+	}
+	var userSeq int64
+	for _, e := range msgs {
+		var msg adapter.Message
+		if json.Unmarshal(e.Payload, &msg) == nil && msg.Role == "user" {
+			userSeq = e.Seq
+			break
+		}
+	}
+	errs, err := m.opts.Store.LastEvents(ctx, id, adapter.TypeError, 50)
+	if err != nil {
+		return nil, err
+	}
+	for _, e := range errs {
+		if e.Seq < userSeq {
+			break
+		}
+		var ae adapter.Error
+		if json.Unmarshal(e.Payload, &ae) == nil && ae.Turn {
+			return &ae, nil
+		}
+	}
+	return nil, nil
+}
+
 // Recover cleans up after a restart or crash of the daemon: orphaned processes of earlier
 // sessions are ended, active sessions marked as interrupted.
 func (m *Manager) Recover(ctx context.Context) error {
