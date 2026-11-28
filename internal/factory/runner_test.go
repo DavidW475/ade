@@ -920,3 +920,50 @@ func TestRunLimitWaitSurvivesRestart(t *testing.T) {
 		t.Error("session resumed before the reset time")
 	}
 }
+
+func TestWorkTimeExcludesLimitWait(t *testing.T) {
+	now := time.Now()
+	start := now.Add(-10 * time.Minute)
+	// The step waits 4 minutes for a limit, 1 minute of it still ahead: 3 minutes waited so far.
+	until := now.Add(time.Minute)
+	run := &store.Run{Steps: []store.RunStep{{
+		Kind: KindRole, StartedAt: &start, WaitUntil: &until, WaitedMS: (4 * time.Minute).Milliseconds(),
+	}}}
+	if got := workTime(run, now); got != 7*time.Minute {
+		t.Fatalf("workTime = %s, want 7m (10m minus 3m waited)", got)
+	}
+	// Without a wait the whole time counts.
+	run.Steps[0].WaitUntil, run.Steps[0].WaitedMS = nil, 0
+	if got := workTime(run, now); got != 10*time.Minute {
+		t.Fatalf("workTime without wait = %s, want 10m", got)
+	}
+}
+
+func TestRunParallelLimit(t *testing.T) {
+	e := setup(t)
+	resets := time.Now().Add(1500 * time.Millisecond)
+	approve := `{"type":"message","payload":{"role":"assistant","text":"{\"verdict\": \"approve\", \"comments\": []}"}}`
+	e.answerRaw("review", errLine("You've hit your 5-hour limit", "usage", resets.UTC().Format(time.RFC3339Nano)), approve)
+	e.answer("test", `{"failed": 0}`)
+	v, err := e.runner.Start(e.ctx, StartRequest{ProjectID: e.project.ID, Factory: "p", Task: "Baue P"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := v.ID
+	// The limited member makes the run limited (not running); the other member is not waiting.
+	waitFor(t, "run limited", func() bool { return e.run(id).Status == store.RunLimited })
+	r := e.run(id)
+	if r.Steps[1].WaitUntil == nil || r.Steps[2].WaitUntil != nil {
+		t.Fatalf("steps during limit: review %+v, test %+v", r.Steps[1], r.Steps[2])
+	}
+	waitFor(t, "run done", func() bool {
+		s := e.run(id).Status
+		if s == store.RunFailed {
+			t.Fatalf("run failed: %s", e.run(id).Error)
+		}
+		return s == store.RunDone
+	})
+	if r := e.run(id); r.Steps[1].Fixes != 0 || r.Steps[1].WaitUntil != nil {
+		t.Fatalf("review after limit: %+v", r.Steps[1])
+	}
+}
