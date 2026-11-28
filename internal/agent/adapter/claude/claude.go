@@ -333,8 +333,17 @@ func mcpConfig(servers []adapter.MCPServer) (string, error) {
 			return "", fmt.Errorf("invalid MCP server %q", m.Name)
 		}
 		srv := server{Type: "http", URL: m.URL}
-		if m.TokenEnv != "" {
-			srv.Headers = map[string]string{"Authorization": "Bearer ${" + m.TokenEnv + "}"}
+		if len(m.Headers) > 0 || m.TokenEnv != "" {
+			srv.Headers = map[string]string{}
+			for k, v := range m.Headers {
+				if strings.EqualFold(k, "Authorization") {
+					return "", fmt.Errorf("MCP server %q: header Authorization not allowed", m.Name)
+				}
+				srv.Headers[k] = v
+			}
+			if m.TokenEnv != "" {
+				srv.Headers["Authorization"] = "Bearer ${" + m.TokenEnv + "}"
+			}
 		}
 		out[m.Name] = srv
 	}

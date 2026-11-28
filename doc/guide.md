@@ -138,7 +138,12 @@ mcp:
   github:
     url: https://api.githubcopilot.com/mcp/
     token: file:~/.config/ade/secrets/github-mcp-token
+    headers: { X-MCP-Readonly: "true" }
 ```
+
+With `X-MCP-Readonly` the GitHub server exposes only read-only tools; `X-MCP-Toolsets: "repos,issues"`
+limits the toolsets. In the sandbox the proxy enforces `headers`; locally an agent could still call
+the server directly, so keep using a read-only token as the real boundary.
 
 After `ade restart` new agents see the tools as `mcp__github__…`. In the sandbox the container
 only knows `http://proxy:8080/m/github`; the egress proxy inserts the token. Use a **read-only**

@@ -46,6 +46,7 @@ configuration with a different port and data directory (see
 | `internal/approval/` | Approvals: queue, rules from `approvals` in `project.yaml`, `ade hook pretooluse`, egress exceptions, budget approvals |
 | `internal/factory/` | Software factory: definitions (`.ade/factories`, templates from `examples/factories`), runner (runs, gates, artifacts, loops, parallel steps, resuming after restart), conditions and schemas |
 | `internal/trigger/` | Triggers for runs: GitHub issues with a label (polling via `gh`), schedule |
+| `internal/mcpheader/` | Validation of fixed MCP request headers (`mcp.<name>.headers`), shared by config and proxy |
 | `internal/cron/` | Cron expressions (5 fields) and dates |
 | `web/` | Dashboard (Vite + React + TypeScript, Monaco Diff Editor) |
 | `examples/`, `images/` | Example configurations, factory templates (`examples/factories`, embedded), container images (`images/agent-base`) |

@@ -77,6 +77,8 @@ type MCPServer struct {
 	// TokenEnv names an environment variable with a bearer token (empty: none). The token is
 	// never passed as an argument, so it does not show up in the process list.
 	TokenEnv string
+	// Headers are fixed, non-secret request headers, sent as given (no Authorization).
+	Headers map[string]string
 }
 
 // ProviderAccess is the access to a provider API.

@@ -259,9 +259,11 @@ func TestCommandWithHook(t *testing.T) {
 
 func TestCommandMCP(t *testing.T) {
 	a := &Adapter{Binary: "sh"}
+	ghHeaders := map[string]string{"X-MCP-Readonly": "true"}
 	c, err := a.Command(adapter.Spec{Task: "x", MCP: []adapter.MCPServer{
-		{Name: "github", URL: "https://api.githubcopilot.com/mcp/", TokenEnv: "ADE_MCP_TOKEN_GITHUB"},
+		{Name: "github", URL: "https://api.githubcopilot.com/mcp/", TokenEnv: "ADE_MCP_TOKEN_GITHUB", Headers: ghHeaders},
 		{Name: "docs", URL: "http://proxy:8080/m/docs"},
+		{Name: "hdr", URL: "http://proxy:8080/m/hdr", Headers: map[string]string{"X-A": "b"}},
 	}})
 	if err != nil {
 		t.Fatal(err)
@@ -283,6 +285,12 @@ func TestCommandMCP(t *testing.T) {
 	gh, docs := cfg.MCPServers["github"], cfg.MCPServers["docs"]
 	if gh.Type != "http" || gh.URL != "https://api.githubcopilot.com/mcp/" || gh.Headers["Authorization"] != "Bearer ${ADE_MCP_TOKEN_GITHUB}" {
 		t.Fatalf("github = %+v", gh)
+	}
+	if gh.Headers["X-MCP-Readonly"] != "true" || len(ghHeaders) != 1 {
+		t.Fatalf("github headers = %+v (input %v)", gh.Headers, ghHeaders)
+	}
+	if h := cfg.MCPServers["hdr"].Headers; len(h) != 1 || h["X-A"] != "b" {
+		t.Fatalf("hdr headers = %+v", h)
 	}
 	if docs.URL != "http://proxy:8080/m/docs" || docs.Headers != nil {
 		t.Fatalf("docs = %+v", docs)

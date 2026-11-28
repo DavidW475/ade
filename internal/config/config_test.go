@@ -1,6 +1,7 @@
 package config
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -116,6 +117,10 @@ func TestLoadRejectsInvalid(t *testing.T) {
 		"mcp-http":           "mcp:\n  github: { url: http://api.githubcopilot.com/mcp/ }\n",
 		"mcp-name":           "mcp:\n  GitHub: { url: https://api.githubcopilot.com/mcp/ }\n",
 		"mcp-userinfo":       "mcp:\n  gh: { url: https://u:p@example.com/mcp }\n",
+		"mcp-header-auth":    "mcp:\n  gh: { url: https://example.com/mcp, headers: { Authorization: x } }\n",
+		"mcp-header-space":   "mcp:\n  gh: { url: https://example.com/mcp, headers: { \"X A\": x } }\n",
+		"mcp-header-newline": "mcp:\n  gh: { url: https://example.com/mcp, headers: { X-A: \"a\\nb\" } }\n",
+		"mcp-header-many":    "mcp:\n  gh:\n    url: https://example.com/mcp\n    headers:\n" + strings.Repeat("      X-H: x\n", 0) + manyHeaders(21),
 		"mcp-plain-token":    "mcp:\n  gh: { url: https://example.com/mcp, token: ghp_abc }\n",
 	}
 	for name, content := range cases {
@@ -252,12 +257,20 @@ func TestProviderResolveSecret(t *testing.T) {
 func TestLoadMCP(t *testing.T) {
 	home := setHome(t)
 	path := filepath.Join(home, "config.yaml")
-	writeFile(t, path, "mcp:\n  github:\n    url: https://api.githubcopilot.com/mcp/\n    token: file:~/.config/ade/secrets/github-mcp-token\n  docs: { url: https://example.com/mcp }\n")
+	writeFile(t, path, "mcp:\n  github:\n    url: https://api.githubcopilot.com/mcp/\n    token: file:~/.config/ade/secrets/github-mcp-token\n    headers: { X-MCP-Readonly: \"true\", X-MCP-Toolsets: \"repos,issues\" }\n  docs: { url: https://example.com/mcp }\n")
 	cfg, err := Load(path)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if g := cfg.MCP["github"]; g.URL != "https://api.githubcopilot.com/mcp/" || g.Token != "file:~/.config/ade/secrets/github-mcp-token" || cfg.MCP["docs"].Token != "" {
+	if g := cfg.MCP["github"]; g.URL != "https://api.githubcopilot.com/mcp/" || g.Token != "file:~/.config/ade/secrets/github-mcp-token" || cfg.MCP["docs"].Token != "" || g.Headers["X-MCP-Readonly"] != "true" || g.Headers["X-MCP-Toolsets"] != "repos,issues" || len(cfg.MCP["docs"].Headers) != 0 {
 		t.Fatalf("MCP = %#v", cfg.MCP)
 	}
+}
+
+func manyHeaders(n int) string {
+	var b strings.Builder
+	for i := range n {
+		fmt.Fprintf(&b, "      X-H%d: v\n", i)
+	}
+	return b.String()
 }

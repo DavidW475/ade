@@ -15,6 +15,8 @@ import (
 	"time"
 
 	"go.yaml.in/yaml/v3"
+
+	"github.com/DavidW475/ade/internal/mcpheader"
 )
 
 // DefaultListen is the address the daemon listens on without configuration.
@@ -54,6 +56,10 @@ type MCPServer struct {
 	// Token is a reference (env:VAR or file:PATH) to the token that is sent as
 	// "Authorization: Bearer". In the sandbox the egress proxy inserts it.
 	Token string `yaml:"token"`
+	// Headers are fixed, non-secret request headers sent with every request to the server,
+	// e.g. X-MCP-Readonly: "true". In the sandbox the egress proxy sets them and overwrites
+	// what the client sends. Secrets belong in Token.
+	Headers map[string]string `yaml:"headers"`
 }
 
 // Model is the target of a model alias.
@@ -375,6 +381,9 @@ func (c *Config) validate() error {
 		}
 		if m.Token != "" && !strings.HasPrefix(m.Token, "env:") && !strings.HasPrefix(m.Token, "file:") {
 			return fmt.Errorf("mcp.%s.token: reference (env:VAR or file:PATH) required, never the token itself", name)
+		}
+		if err := mcpheader.Validate(m.Headers); err != nil {
+			return fmt.Errorf("mcp.%s.headers: %w", name, err)
 		}
 	}
 	for id, p := range c.Pricing {

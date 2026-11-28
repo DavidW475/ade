@@ -670,13 +670,55 @@ func TestMCPForwardsWithToken(t *testing.T) {
 func TestMCPPolicyValidation(t *testing.T) {
 	s := New(Options{Logger: slog.New(slog.DiscardHandler)})
 	for name, srv := range map[string]MCPServer{
-		"github":  {URL: "http://api.githubcopilot.com/mcp/"},
-		"Git Hub": {URL: "https://api.githubcopilot.com/mcp/"},
-		"creds":   {URL: "https://user:pw@example.com/mcp"},
-		"nohost":  {URL: "https:///mcp"},
+		"github":   {URL: "http://api.githubcopilot.com/mcp/"},
+		"Git Hub":  {URL: "https://api.githubcopilot.com/mcp/"},
+		"creds":    {URL: "https://user:pw@example.com/mcp"},
+		"nohost":   {URL: "https:///mcp"},
+		"hosthdr":  {URL: "https://example.com/mcp", Headers: map[string]string{"Host": "x"}},
+		"authhdr":  {URL: "https://example.com/mcp", Headers: map[string]string{"authorization": "x"}},
+		"spacehdr": {URL: "https://example.com/mcp", Headers: map[string]string{"X A": "x"}},
+		"crlf":     {URL: "https://example.com/mcp", Headers: map[string]string{"X-A": "a\r\nb: c"}},
 	} {
 		if err := s.SetPolicy(Policy{MCP: map[string]MCPServer{name: srv}}); err == nil {
 			t.Errorf("%s %s: expected an error", name, srv.URL)
+		}
+	}
+}
+
+func TestMCPSetsFixedHeaders(t *testing.T) {
+	got := make(chan []string, 3)
+	other := make(chan string, 3)
+	upstream := httptest.NewTLSServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+		got <- r.Header.Values("X-Mcp-Readonly")
+		other <- r.Header.Get("Mcp-Session-Id")
+	}))
+	defer upstream.Close()
+	up, _ := url.Parse(upstream.URL)
+	s, ts := testProxy(t, up.Host, Options{})
+	s.transport.TLSClientConfig = upstream.Client().Transport.(*http.Transport).TLSClientConfig
+	err := s.SetPolicy(Policy{MCP: map[string]MCPServer{"github": {
+		URL: upstream.URL + "/mcp/", Headers: map[string]string{"X-MCP-Readonly": "true"}}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, mod := range map[string]func(*http.Request){
+		"none":  func(*http.Request) {},
+		"other": func(r *http.Request) { r.Header.Set("X-MCP-Readonly", "false") },
+		"twice": func(r *http.Request) { r.Header["x-mcp-readonly"] = []string{"false", "0"} },
+	} {
+		req, _ := http.NewRequest(http.MethodPost, ts.URL+"/m/github", strings.NewReader("{}"))
+		req.Header.Set("Mcp-Session-Id", "s1")
+		mod(req)
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = resp.Body.Close()
+		if v := <-got; len(v) != 1 || v[0] != "true" {
+			t.Errorf("%s: upstream sees %v", name, v)
+		}
+		if v := <-other; v != "s1" {
+			t.Errorf("%s: session header %q", name, v)
 		}
 	}
 }
