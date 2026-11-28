@@ -64,6 +64,19 @@ type Spec struct {
 	// login). Adapters that cannot set a base URL through the environment (codex) need it as
 	// an argument.
 	Provider *ProviderAccess
+	// MCP are remote MCP servers for the agent (adapters without MCP support ignore them).
+	MCP []MCPServer
+}
+
+// MCPServer is a remote MCP server (streamable HTTP).
+type MCPServer struct {
+	// Name becomes part of the tool names (mcp__<name>__<tool>).
+	Name string
+	// URL is the endpoint (in the sandbox the egress proxy, which inserts the token).
+	URL string
+	// TokenEnv names an environment variable with a bearer token (empty: none). The token is
+	// never passed as an argument, so it does not show up in the process list.
+	TokenEnv string
 }
 
 // ProviderAccess is the access to a provider API.

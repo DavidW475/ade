@@ -58,7 +58,20 @@ type Policy struct {
 	Ask bool `json:"ask,omitempty"`
 	// AskWaitSeconds limits waiting for the approval (default 120).
 	AskWaitSeconds int `json:"ask_wait_seconds,omitempty"`
+	// MCP are remote MCP servers that /m/<name>/… is forwarded to; the proxy inserts the token.
+	MCP map[string]MCPServer `json:"mcp,omitempty"`
 }
+
+// MCPServer is a remote MCP server (streamable HTTP) behind the proxy.
+type MCPServer struct {
+	// URL is the server's endpoint (https).
+	URL string `json:"url"`
+	// Token is sent as "Authorization: Bearer" (empty: no header).
+	Token string `json:"token,omitempty"`
+}
+
+// MCPPath is the path prefix under which the proxy serves the MCP servers of the policy.
+const MCPPath = "/m/"
 
 // Provider is a provider API that /p/<name>/… is forwarded to.
 type Provider struct {
@@ -184,7 +197,13 @@ type Server struct {
 type compiled struct {
 	rules   *Rules
 	secrets map[string]string
+	mcp     map[string]mcpTarget
 	ask     time.Duration // 0: do not ask
+}
+
+type mcpTarget struct {
+	url   *url.URL
+	token string
 }
 
 // DefaultAskWait is the waiting time for an egress approval without AskWaitSeconds.
@@ -243,7 +262,15 @@ func (s *Server) SetPolicy(p Policy) error {
 			secrets[k] = v
 		}
 	}
-	c := &compiled{rules: rules, secrets: secrets}
+	mcp := map[string]mcpTarget{}
+	for name, m := range p.MCP {
+		u, err := url.Parse(m.URL)
+		if err != nil || u.Scheme != "https" || u.Host == "" || u.User != nil || !validMCPName(name) {
+			return fmt.Errorf("mcp: invalid server %q (%s)", name, m.URL)
+		}
+		mcp[name] = mcpTarget{url: u, token: m.Token}
+	}
+	c := &compiled{rules: rules, secrets: secrets, mcp: mcp}
 	if p.Ask {
 		c.ask = DefaultAskWait
 		if p.AskWaitSeconds > 0 {
@@ -251,7 +278,7 @@ func (s *Server) SetPolicy(p Policy) error {
 		}
 	}
 	s.policy.Store(c)
-	s.log.Info("policy set", "allow", len(p.Allow), "deny", len(p.Deny), "secrets", len(secrets), "ask", p.Ask)
+	s.log.Info("policy set", "allow", len(p.Allow), "deny", len(p.Deny), "secrets", len(secrets), "mcp", len(mcp), "ask", p.Ask)
 	return nil
 }
 
@@ -359,7 +386,7 @@ func closeWrite(c net.Conn) {
 	_ = c.Close()
 }
 
-// ServeHTTP serves the agent: CONNECT, plain HTTP and /p/<provider>/….
+// ServeHTTP serves the agent: CONNECT, plain HTTP, /p/<provider>/… and /m/<mcp server>/….
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case r.Method == http.MethodConnect:
@@ -368,10 +395,14 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		s.hook(w, r)
 	case r.URL.IsAbs() && r.URL.Host != "" && s.isSelf(r.URL.Host) && strings.HasPrefix(r.URL.Path, "/p/"):
 		s.provider(w, r)
+	case r.URL.IsAbs() && r.URL.Host != "" && s.isSelf(r.URL.Host) && strings.HasPrefix(r.URL.Path, MCPPath):
+		s.mcp(w, r)
 	case r.URL.IsAbs() && r.URL.Host != "":
 		s.forward(w, r)
 	case strings.HasPrefix(r.URL.Path, "/p/"):
 		s.provider(w, r)
+	case strings.HasPrefix(r.URL.Path, MCPPath):
+		s.mcp(w, r)
 	default:
 		http.Error(w, "ADE egress proxy: use it as an HTTP(S) proxy (HTTPS_PROXY) or via /p/<provider>/", http.StatusBadRequest)
 	}
@@ -599,6 +630,58 @@ func (s *Server) provider(w http.ResponseWriter, r *http.Request) {
 		// gzip itself and unpacks it).
 		out.Out.Header.Del("Accept-Encoding")
 	})
+}
+
+// mcp forwards /m/<name>/<rest> to the MCP server of the policy and inserts its token.
+func (s *Server) mcp(w http.ResponseWriter, r *http.Request) {
+	start := time.Now()
+	name, rest, _ := strings.Cut(strings.TrimPrefix(r.URL.Path, MCPPath), "/")
+	ev := Event{Kind: KindAPI, Method: r.Method, Provider: "mcp:" + name}
+	var target mcpTarget
+	ok := false
+	if p := s.policy.Load(); p != nil {
+		target, ok = p.mcp[name]
+	}
+	if !ok {
+		ev.Reason, ev.Status = ReasonBadRequest, http.StatusNotFound
+		s.record(ev, start)
+		http.Error(w, fmt.Sprintf("ADE: unknown MCP server %q (mcp in config.yaml)", name), http.StatusNotFound)
+		return
+	}
+	u := *target.url
+	if rest != "" {
+		u.Path = strings.TrimSuffix(u.Path, "/") + "/" + rest
+	}
+	u.RawPath = ""
+	if r.URL.RawQuery != "" {
+		u.RawQuery = r.URL.RawQuery
+	}
+	ev.Host, ev.Port, _ = splitTarget(u.Host, 443)
+	ev.Path = u.Path
+	ev.Allowed, ev.Reason = true, ReasonProvider
+	s.reverse(w, r, &ev, start, func(out *httputil.ProxyRequest) {
+		out.Out.URL = &u
+		out.Out.Host = u.Host
+		// Whatever the client sends as credentials never goes on; the proxy sets the token.
+		out.Out.Header.Del("Authorization")
+		out.Out.Header.Del("Proxy-Authorization")
+		if target.token != "" {
+			out.Out.Header.Set("Authorization", "Bearer "+target.token)
+		}
+	})
+}
+
+// validMCPName checks MCP server names: lowercase letters, digits, _ and -.
+func validMCPName(s string) bool {
+	if s == "" || len(s) > 64 {
+		return false
+	}
+	for _, r := range s {
+		if (r < 'a' || r > 'z') && (r < '0' || r > '9') && r != '_' && r != '-' {
+			return false
+		}
+	}
+	return true
 }
 
 // reverse forwards a request, counts bytes and reports the event at the end.

@@ -88,6 +88,8 @@ type Options struct {
 	ProxyImage string
 	// Secrets returns the API keys per provider for the proxy's secret injection.
 	Secrets func() map[string]string
+	// MCP returns the remote MCP servers with resolved tokens for the proxy (/m/<name>).
+	MCP func() map[string]proxy.MCPServer
 	// OnEgress receives the proxies' egress events.
 	OnEgress func(workspace string, events []proxy.Event)
 	// OnQuestion answers questions of the proxies (approvals, M7). It blocks until decided;

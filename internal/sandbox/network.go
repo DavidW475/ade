@@ -57,6 +57,9 @@ var ProxyURL = "http://" + ProxyAlias + ":" + strconv.Itoa(proxy.Port)
 // ProviderBaseURL is the base URL of the secret injection for a provider.
 func ProviderBaseURL(provider string) string { return ProxyURL + "/p/" + provider }
 
+// MCPURL is the URL of a remote MCP server through the egress proxy.
+func MCPURL(name string) string { return ProxyURL + proxy.MCPPath + name }
+
 // NetworkName is the name of a workspace's internal network.
 func NetworkName(workspace string) string { return "ade-ws-" + workspace }
 
@@ -254,6 +257,9 @@ func (m *Manager) policyFor(s Spec) proxy.Policy {
 	if m.opts.Secrets != nil {
 		p.Secrets = m.opts.Secrets()
 	}
+	if m.opts.MCP != nil {
+		p.MCP = m.opts.MCP()
+	}
 	return p
 }
 
@@ -264,7 +270,7 @@ func policyHash(p proxy.Policy) string {
 	}
 	sort.Strings(keys)
 	h := sha256.New()
-	_ = json.NewEncoder(h).Encode([]any{p.Allow, p.Deny, keys, p.Ask, p.AskWaitSeconds})
+	_ = json.NewEncoder(h).Encode([]any{p.Allow, p.Deny, keys, p.Ask, p.AskWaitSeconds, p.MCP})
 	for _, k := range keys {
 		_, _ = io.WriteString(h, p.Secrets[k]+"\x00")
 	}

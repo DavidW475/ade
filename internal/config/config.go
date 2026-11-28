@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"net/url"
 	"os"
 	"path/filepath"
 	"slices"
@@ -42,6 +43,17 @@ type Config struct {
 	// Pricing extends or overrides the built-in prices; the key is a model ID or its prefix
 	// (longest match wins).
 	Pricing map[string]Price `yaml:"pricing"`
+	// MCP are remote MCP servers (streamable HTTP) for Claude Code agents, by name.
+	MCP map[string]MCPServer `yaml:"mcp"`
+}
+
+// MCPServer is a remote MCP server for agents.
+type MCPServer struct {
+	// URL is the server's endpoint (https), e.g. https://api.githubcopilot.com/mcp/.
+	URL string `yaml:"url"`
+	// Token is a reference (env:VAR or file:PATH) to the token that is sent as
+	// "Authorization: Bearer". In the sandbox the egress proxy inserts it.
+	Token string `yaml:"token"`
 }
 
 // Model is the target of a model alias.
@@ -226,6 +238,7 @@ func Default() (*Config, error) {
 		Approvals:     Approvals{Timeout: DefaultApprovalTimeout},
 		Models:        map[string]Model{},
 		Pricing:       map[string]Price{},
+		MCP:           map[string]MCPServer{},
 	}, nil
 }
 
@@ -257,6 +270,9 @@ func Load(path string) (*Config, error) {
 	}
 	if cfg.Pricing == nil {
 		cfg.Pricing = map[string]Price{}
+	}
+	if cfg.MCP == nil {
+		cfg.MCP = map[string]MCPServer{}
 	}
 	for _, p := range []*string{&cfg.DataDir, &cfg.WorkspacesDir, &cfg.IDE.Binary, &cfg.Sandbox.Docker} {
 		if *p, err = expandHome(*p); err != nil {
@@ -349,6 +365,18 @@ func (c *Config) validate() error {
 			return fmt.Errorf("providers.%s: set either api_key or oauth_token, not both", name)
 		}
 	}
+	for name, m := range c.MCP {
+		if !validMCPName(name) {
+			return fmt.Errorf("mcp: invalid name %q (lowercase letters, digits, _ -)", name)
+		}
+		u, err := url.Parse(m.URL)
+		if err != nil || u.Scheme != "https" || u.Host == "" || u.User != nil {
+			return fmt.Errorf("mcp.%s.url %q: https URL without credentials required", name, m.URL)
+		}
+		if m.Token != "" && !strings.HasPrefix(m.Token, "env:") && !strings.HasPrefix(m.Token, "file:") {
+			return fmt.Errorf("mcp.%s.token: reference (env:VAR or file:PATH) required, never the token itself", name)
+		}
+	}
 	for id, p := range c.Pricing {
 		if !validName(id) {
 			return fmt.Errorf("pricing: invalid model ID %q", id)
@@ -358,6 +386,20 @@ func (c *Config) validate() error {
 		}
 	}
 	return nil
+}
+
+// validMCPName checks MCP server names: lowercase letters, digits, _ and - (they become part of
+// tool names like mcp__<name>__<tool>).
+func validMCPName(s string) bool {
+	if s == "" || len(s) > 64 {
+		return false
+	}
+	for _, r := range s {
+		if (r < 'a' || r > 'z') && (r < '0' || r > '9') && r != '_' && r != '-' {
+			return false
+		}
+	}
+	return true
 }
 
 // validName checks aliases and model IDs: not empty, no leading "-", only letters,
