@@ -207,6 +207,7 @@ replaces it.
 | `flow[].max_iterations` | integer | `3` | Maximum passes of a loop (decision or gate with `on_deny`, at most 20). |
 | `flow[].on_exhausted` | string | `fail` | Decision after `max_iterations`: `fail` ends the run, `continue` goes on without jumping. |
 | `flow[].on_deny.goto` | string | – | Gate: denying with a reason jumps back to this step instead of cancelling the run. |
+| `flow[].show` | list of strings | – | Gate: artifacts of earlier steps that the approval card shows inline (Markdown rendered safely, JSON indented), at most 5. |
 | `flow[].parallel` | list of steps | – | 2–8 role steps (same fields as `flow[]`) that run at the same time; at most one with write permission. |
 | `flow[].unattended` | bool | `false` | On `pull_request`: allowed without a preceding gate. Changes to `.github/workflows/`, `.github/actions/` or `.ade/` still wait for an approval. |
 | `budget.max_cost_usd` | number | – (no limit) | Cost limit of all sessions of the run. Required for triggers unless `allow_unbudgeted`. |

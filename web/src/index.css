@@ -478,3 +478,19 @@ label.checkbox input[type="checkbox"] { width: auto; min-width: 0; margin: 0; }
 .itertabs button.active { background: var(--code-bg); border-color: var(--busy); }
 .runtrigger code { font-size: 0.8rem; }
 .triggererror { margin: 0.35rem 0 0; font-size: 0.85rem; color: var(--bad); word-break: break-word; }
+
+/* Factory gates: key facts and inline artifacts */
+.gatefacts { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem 1rem; margin: 0.5rem 0; font-size: 0.9rem; }
+.gatefacts .add { color: var(--ok); }
+.gatefacts .del { color: var(--bad); }
+.gateartifact { max-height: 60vh; overflow: auto; padding: 0.25rem 0.9rem; border: 1px solid var(--border, #8884); border-radius: 8px; margin: 0.25rem 0 0.5rem; }
+.markdown { line-height: 1.5; overflow-wrap: anywhere; }
+.markdown h3, .markdown h4, .markdown h5, .markdown h6 { margin: 1rem 0 0.4rem; }
+.markdown p, .markdown ul, .markdown ol, .markdown blockquote { margin: 0.4rem 0; }
+.markdown ul, .markdown ol { padding-left: 1.5rem; }
+.markdown blockquote { padding-left: 0.8rem; border-left: 3px solid #8886; }
+.markdown code { background: var(--code-bg); padding: 0.05rem 0.3rem; border-radius: 4px; font-size: 0.85em; }
+.markdown pre code { background: none; padding: 0; }
+.markdown .tablewrap { overflow-x: auto; }
+.markdown table { border-collapse: collapse; margin: 0.5rem 0; }
+.markdown th, .markdown td { border: 1px solid #8886; padding: 0.25rem 0.6rem; text-align: left; vertical-align: top; }

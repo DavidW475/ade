@@ -13,6 +13,7 @@ import {
 } from "../api";
 import { errorMessage, formatTime, formatUSD } from "../format";
 import { usePendingApprovals } from "../hooks/usePendingApprovals";
+import { ArtifactView } from "./runs";
 import { SensitiveNotice } from "./review";
 import { Badge, Notice } from "./ui";
 
@@ -52,6 +53,67 @@ function Remaining({ until }: { until: string }) {
     <span className="muted" title={`expires at ${formatTime(until)}, then it counts as denied`}>
       {text}
     </span>
+  );
+}
+
+/** Key facts of a gate in one line; each part only if known. */
+function GateFacts({ gate, workspaceId }: { gate: GateApprovalDetail; workspaceId: string }) {
+  const verdictTone = gate.verdict?.value === "approve" ? "ok" : gate.verdict?.value === "changes" ? "bad" : "neutral";
+  return (
+    <div className="gatefacts">
+      {gate.verdict && (
+        <span title={`${gate.verdict.artifact} (step ${gate.verdict.step})`}>
+          review <Badge tone={verdictTone}>{gate.verdict.value}</Badge>
+        </span>
+      )}
+      {gate.tests && (
+        <span title={`${gate.tests.artifact} (step ${gate.tests.step})`}>
+          tests <Badge tone={gate.tests.failed === 0 ? "ok" : "bad"}>{gate.tests.passed} passed / {gate.tests.failed} failed</Badge>
+        </span>
+      )}
+      {gate.diff && (
+        <span>
+          {gate.diff.files} {gate.diff.files === 1 ? "file" : "files"} <span className="add">+{gate.diff.additions}</span>{" "}
+          <span className="del">−{gate.diff.deletions}</span>
+        </span>
+      )}
+      {gate.pass && gate.max_passes ? <span>pass {gate.pass} of {gate.max_passes}</span> : null}
+      {gate.cost_usd !== undefined && (
+        <span>
+          {formatUSD(gate.cost_usd)}
+          {gate.budget_usd ? ` of ${formatUSD(gate.budget_usd)}` : ""}
+        </span>
+      )}
+      <Link to={`/workspaces/${workspaceId}`}>Open diff</Link>
+    </div>
+  );
+}
+
+/** Artifacts a gate shows inline (open while pending, collapsed in the history). */
+function GateArtifacts({ gate, pending }: { gate: GateApprovalDetail; pending: boolean }) {
+  if (!gate.show?.length) return null;
+  return (
+    <>
+      {gate.show.map((s) => {
+        const body = (
+          <div className="gateartifact">
+            <ArtifactView runId={gate.run_id} name={s.name} iteration={s.iteration} />
+          </div>
+        );
+        const title = `${s.name} (step ${s.step}${s.iteration > 1 ? `, pass ${s.iteration}` : ""})`;
+        return pending ? (
+          <section key={s.name}>
+            <h4 className="mono">{title}</h4>
+            {body}
+          </section>
+        ) : (
+          <details key={s.name}>
+            <summary className="muted mono">{title}</summary>
+            {body}
+          </details>
+        );
+      })}
+    </>
   );
 }
 
@@ -156,6 +218,7 @@ export function ApprovalCard({ a, showContext = true }: { a: Approval; showConte
           {pending && ` “Raise budget” allows another ${formatUSD(budget.step_usd)} and resumes it.`}
         </p>
       )}
+      {gate && <GateFacts gate={gate} workspaceId={a.workspace_id} />}
       {gate?.sensitive?.length ? <SensitiveNotice paths={gate.sensitive} /> : null}
       {gate?.unattended && (
         <p className="hint">
@@ -168,7 +231,11 @@ export function ApprovalCard({ a, showContext = true }: { a: Approval; showConte
       {gate && !gate.unattended && (
         <p className="hint">
           Run <Link to={`/runs/${gate.run_id}`} className="mono">{gate.run_id}</Link> waits before step <code>{gate.step}</code>.
-          {gate.artifacts?.length ? <> To review: {gate.artifacts.map((n) => <code key={n}>{n} </code>)}</> : null}
+          {(() => {
+            const shown = new Set(gate.show?.map((x) => x.name));
+            const rest = gate.artifacts?.filter((n) => !shown.has(n)) ?? [];
+            return rest.length ? <> More in the run view: {rest.map((n) => <code key={n}>{n} </code>)}</> : null;
+          })()}
           {gate.iteration && gate.max_iterations ? ` · pass ${gate.iteration} of at most ${gate.max_iterations}.` : ""}
           {pending &&
             (back ? (
@@ -182,6 +249,7 @@ export function ApprovalCard({ a, showContext = true }: { a: Approval; showConte
             ))}
         </p>
       )}
+      {gate && !gate.unattended && <GateArtifacts gate={gate} pending={pending} />}
       {!pending && a.reason && <p className="hint">Reason: {a.reason}</p>}
       {pending && (
         <>

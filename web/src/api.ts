@@ -155,6 +155,16 @@ export interface GateApprovalDetail {
   sensitive?: string[];
   /** Approval before pull_request without a gate, only because of sensitive changes. */
   unattended?: boolean;
+  /** Artifacts the card shows inline (field show of the gate), in the version of the gate's time. */
+  show?: { name: string; step: string; iteration: number }[];
+  /** Key facts (each only if known). */
+  verdict?: { step: string; artifact: string; value: string };
+  tests?: { step: string; artifact: string; passed: number; failed: number };
+  diff?: { files: number; additions: number; deletions: number };
+  pass?: number;
+  max_passes?: number;
+  cost_usd?: number;
+  budget_usd?: number;
 }
 
 export interface ToolApprovalDetail {

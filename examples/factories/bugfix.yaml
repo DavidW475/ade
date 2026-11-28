@@ -47,6 +47,7 @@ flow:
     max_iterations: 3
   - step: final
     gate: human
+    show: [fix.md]
     on_deny: { goto: fix }
   - step: deliver
     action: pull_request

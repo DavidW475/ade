@@ -67,6 +67,7 @@ flow:
     role: planner
   - step: approve-plan
     gate: human               # optional: approve the plan first
+    show: [plan.md]           # the approval card shows the plan inline
   - step: implement
     role: implementer
   - parallel:
@@ -78,6 +79,7 @@ flow:
     max_iterations: 3
   - step: final
     gate: human
+    show: [summary.md]
     on_deny: { goto: implement }   # denying with a reason = feedback
   - step: deliver
     action: pull_request
@@ -146,6 +148,15 @@ stateDiagram-v2
   reason given when approving goes to the following roles as a note, "Deny" cancels the run. With
   `on_deny: { goto: implement }` the gate jumps back instead when denied; the reason is then
   required (the button is called "Back to implement") and is part of the next pass's prompt.
+  With `show: [plan.md, …]` (artifacts of earlier steps, at most five, only on gates) the
+  approval card shows these artifacts inline above the buttons, so the human does not have to
+  open the run view. Markdown is rendered safely (no HTML, no images, links with their target
+  and only `http(s)`/`mailto`), JSON is shown indented. Independent of `show`, the card starts
+  with key facts: the review verdict (first structured artifact with a string field `verdict`),
+  tests passed/failed (first one with numeric `passed` and `failed`), changed files and +/-
+  lines, the pass `n of max` of the loop, the cost so far, the warning for sensitive paths and a
+  link to the diff. A role's prompt also gets a section "Run history" with the reasons of
+  earlier jumps back.
 - **Pull request** (`action: pull_request`, last step): the daemon pushes the branch with the
   user's credentials and opens a PR. Workflows from a branch of the same repository run there
   with the repository's secrets, so a human must see the state beforehand (#103): before
@@ -261,11 +272,13 @@ Factories that ship with ADE (in `examples/factories/`):
 
 - **feature** – plan → approval → implementation → review (`review.json`) and test (`test.json`)
   in parallel → back to implementation as long as the reviewer wants changes or tests fail (at
-  most three rounds, then the human decides) → approval (denying with a reason leads back to the
+  most three rounds, then the human decides) → assessment (`assessor`, read-only, writes the
+  decision brief `assessment.md` with recommendation, requirements check, review, tests, risks
+  and history) → approval with the assessment shown inline (denying with a reason leads back to the
   implementation) → PR
 - **bugfix** – reproduce: write a test that must fail (`repro.json`; without a reproduction after
-  two attempts the run fails) → fix → tests → back to the fix as long as tests fail → approval →
-  PR
+  two attempts the run fails) → fix → tests → back to the fix as long as tests fail → approval
+  (shows `fix.md`) → PR
 - **review-only** – two reviewers (different models) check the branch from the input `branch`
   independently and in parallel, an aggregator summarizes (`report.md`). Changes nothing, no PR.
   The workspace has no connection to the main repository: the reviewers see the state and the
@@ -273,7 +286,7 @@ Factories that ship with ADE (in `examples/factories/`):
   the task.
 - **refactor** – plan in small steps → approval → exactly one step per pass (`progress.json`) with
   a test run afterwards, until the plan is done and everything is green (at most ten passes) →
-  approval → PR
+  approval (shows `plan.md`) → PR
 
 Prompts are under `examples/factories/prompts/`, schemas under `examples/factories/schemas/`. An
 own factory with the same name in `.ade/factories/` replaces the template; its prompts and schemas

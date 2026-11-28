@@ -1,5 +1,5 @@
 # Factory "feature": plan → approval → implementation → review and test in parallel → back to the
-# implementation if needed → approval → pull request. Goes (adapted) to .ade/factories/feature.yaml
+# implementation if needed → assessment → approval → pull request. Goes (adapted) to .ade/factories/feature.yaml
 # in the repository; without an own file ADE uses this template. Structure: doc/factory.md.
 name: feature
 description: Feature from the task to the pull request, with review and test
@@ -40,11 +40,20 @@ roles:
     inputs: [summary.md]
     outputs: [{ name: test.json, schema: schemas/test.json }]
 
+  assessor:
+    adapter: claude
+    model: opus
+    permissions: read      # only reads the workspace and the artifacts
+    prompt: prompts/assessor.md
+    inputs: [plan.md, summary.md, review.json, test.json]
+    outputs: [assessment.md]   # decision brief for the human at the final gate
+
 flow:
   - step: plan
     role: planner
   - step: approve-plan
     gate: human
+    show: [plan.md]                # the card shows the plan inline
   - step: implement
     role: implementer
   - parallel:
@@ -55,8 +64,11 @@ flow:
     goto: implement
     max_iterations: 3
     on_exhausted: continue # after three rounds the human decides at the last gate
+  - step: assess
+    role: assessor
   - step: final
     gate: human
+    show: [assessment.md]
     on_deny: { goto: implement }   # denying with a reason = feedback to the implementation
   - step: deliver
     action: pull_request
