@@ -82,7 +82,7 @@ flow:
   - { step: review, role: reviewer }
   - { step: decide, when: "review.verdict == 'changes'", goto: implement }
   - { step: docs, role: writer, when: "len(review.comments) > 5" }
-  - { step: final, gate: human, on_deny: { goto: implement } }
+  - { step: final, gate: human, on_deny: { goto: implement }, show: [summary.md, review.json] }
   - { step: deliver, action: pull_request }
 `
 
@@ -180,6 +180,8 @@ func setup(t *testing.T) *env {
 		".ade/factories/l.yaml":              loopRunFactory,
 		".ade/factories/u.yaml":              unattendedFactory,
 		".ade/factories/schemas/review.json": reviewSchema,
+		".ade/factories/schemas/test.json":   testSchema,
+		".ade/factories/g.yaml":              gateFactsFactory,
 	} {
 		writeFile(t, filepath.Join(repo, p), c)
 	}
@@ -483,9 +485,8 @@ func TestRunUnattendedSensitive(t *testing.T) {
 	if a.Kind != store.ApprovalGate || !d.Unattended || len(d.Sensitive) != 1 || d.Sensitive[0] != ".github/workflows/ci.yml" || d.OnDeny != "" {
 		t.Fatalf("approval %+v %+v", a, d)
 	}
-	if e.run(v.ID).Status != store.RunWaiting {
-		t.Fatal("run does not wait")
-	}
+	// The run status follows the step status a moment later.
+	waitFor(t, "run waits", func() bool { return e.run(v.ID).Status == store.RunWaiting })
 	if got, _ := e.ws.Get(e.ctx, v.WorkspaceID); got.PRURL != "" {
 		t.Fatal("PR before the approval")
 	}
@@ -572,7 +573,7 @@ func TestRunStartErrors(t *testing.T) {
 		}
 	}
 	list, err := e.runner.Factories(e.ctx, e.project.ID)
-	if err != nil || len(list) != 9 {
+	if err != nil || len(list) != 10 {
 		t.Fatalf("Fabriken %+v %v", list, err)
 	}
 }
@@ -635,7 +636,7 @@ func TestRunLoop(t *testing.T) {
 	if strings.Contains(impl[0], "Artifact review.json") || strings.Contains(impl[0], "## Pass") {
 		t.Errorf("first pass with review feedback: %s", impl[0])
 	}
-	for _, want := range []string{"Pass 2", "test missing", "Artifact review.json (step review, role reviewer)", "back to implement"} {
+	for _, want := range []string{"Pass 2", "## Run history", "Step decide (pass 1) jumped back", "test missing", "Artifact review.json (step review, role reviewer)", "back to implement"} {
 		if !strings.Contains(impl[1], want) {
 			t.Errorf("second pass without %q:\n%s", want, impl[1])
 		}
@@ -660,6 +661,22 @@ func TestRunLoop(t *testing.T) {
 	var gd gateDetail
 	if err := json.Unmarshal(ga.Detail, &gd); err != nil || gd.OnDeny != "implement" || gd.Iteration != 1 || gd.MaxIterations != DefaultMaxIterations {
 		t.Fatalf("Gate-Detail %s %v", ga.Detail, err)
+	}
+	if len(gd.Show) != 2 || gd.Show[0] != (shownArtifact{Name: "summary.md", Step: "implement", Iteration: 2}) ||
+		gd.Show[1].Name != "review.json" || gd.Show[1].Iteration != 2 {
+		t.Errorf("show %+v", gd.Show)
+	}
+	if gd.Verdict == nil || gd.Verdict.Value != "approve" || gd.Verdict.Step != "review" {
+		t.Errorf("verdict %+v", gd.Verdict)
+	}
+	if gd.Pass != 2 || gd.MaxPasses != DefaultMaxIterations {
+		t.Errorf("pass %d of %d", gd.Pass, gd.MaxPasses)
+	}
+	if gd.Diff == nil || gd.Diff.Files < 1 || gd.Diff.Additions < 1 {
+		t.Errorf("diff %+v", gd.Diff)
+	}
+	if gd.Tests != nil {
+		t.Errorf("tests without a test artifact: %+v", gd.Tests)
 	}
 	if _, err := e.approvals.Decide(e.ctx, gateID, store.DecisionDeny, " "); !errors.Is(err, apperr.ErrInvalid) {
 		t.Fatalf("deny without a reason despite on_deny: %v", err)
@@ -826,6 +843,55 @@ func TestRunBranchInput(t *testing.T) {
 	}
 	if _, err := e.runner.Start(e.ctx, StartRequest{ProjectID: e.project.ID, Factory: "review-only", Task: "Check", Inputs: map[string]string{"branch": "doesnotexist"}}); err == nil {
 		t.Fatal("unknown branch without an error")
+	}
+}
+
+// testSchema: structured test result with the numeric fields the gate card shows.
+const testSchema = `{
+  "type": "object",
+  "required": ["passed", "failed", "summary"],
+  "properties": {
+    "passed": {"type": "integer", "minimum": 0},
+    "failed": {"type": "integer", "minimum": 0},
+    "summary": {"type": "string"}
+  },
+  "additionalProperties": false
+}`
+
+// gateFactsFactory: tester with a structured test result → human gate that shows it.
+const gateFactsFactory = `name: g
+inputs:
+  task: { required: true }
+roles:
+  implementer: { outputs: [summary.md] }
+  tester: { permissions: read, inputs: [summary.md], outputs: [{ name: test.json, schema: schemas/test.json }] }
+flow:
+  - { step: implement, role: implementer }
+  - { step: test, role: tester }
+  - { step: final, gate: human, show: [test.json] }
+`
+
+func TestGateKeyFactsTests(t *testing.T) {
+	e := setup(t)
+	e.answer("test", "Done:\n```json\n{\"passed\": 4, \"failed\": 1, \"summary\": \"one failure\"}\n```")
+	v, err := e.runner.Start(e.ctx, StartRequest{ProjectID: e.project.ID, Factory: "g", Task: "Z"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	gate := e.waitStep(v.ID, "final", store.StepWaiting)
+	ga, err := e.st.GetApproval(e.ctx, gate.ApprovalID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var gd gateDetail
+	if err := json.Unmarshal(ga.Detail, &gd); err != nil {
+		t.Fatalf("Gate-Detail %s: %v", ga.Detail, err)
+	}
+	if gd.Tests == nil || gd.Tests.Passed != 4 || gd.Tests.Failed != 1 || gd.Tests.Step != "test" || gd.Tests.Artifact != "test.json" {
+		t.Errorf("tests %+v in %s", gd.Tests, ga.Detail)
+	}
+	if len(gd.Show) != 1 || gd.Show[0].Name != "test.json" || gd.Show[0].Step != "test" {
+		t.Errorf("show %+v", gd.Show)
 	}
 }
 

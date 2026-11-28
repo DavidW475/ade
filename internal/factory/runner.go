@@ -1239,6 +1239,42 @@ type gateDetail struct {
 	// Unattended: the approval belongs to pull_request without a gate and is only required
 	// because of Sensitive (#103).
 	Unattended bool `json:"unattended,omitempty"`
+	// Show are the artifacts the card displays inline (field show of the gate), each in the
+	// version that exists at the time the gate opens.
+	Show []shownArtifact `json:"show,omitempty"`
+	// Key facts for the decision; each is only set if known. All for display only.
+	Verdict   *gateVerdict `json:"verdict,omitempty"`
+	Tests     *gateTests   `json:"tests,omitempty"`
+	Diff      *gateDiff    `json:"diff,omitempty"`
+	Pass      int          `json:"pass,omitempty"`
+	MaxPasses int          `json:"max_passes,omitempty"`
+	CostUSD   float64      `json:"cost_usd,omitempty"`
+	BudgetUSD float64      `json:"budget_usd,omitempty"`
+}
+
+type shownArtifact struct {
+	Name      string `json:"name"`
+	Step      string `json:"step"`
+	Iteration int    `json:"iteration"`
+}
+
+type gateVerdict struct {
+	Step     string `json:"step"`
+	Artifact string `json:"artifact"`
+	Value    string `json:"value"`
+}
+
+type gateTests struct {
+	Step     string `json:"step"`
+	Artifact string `json:"artifact"`
+	Passed   int    `json:"passed"`
+	Failed   int    `json:"failed"`
+}
+
+type gateDiff struct {
+	Files     int `json:"files"`
+	Additions int `json:"additions"`
+	Deletions int `json:"deletions"`
 }
 
 // sensitive returns the changed sensitive files in the run's workspace.
@@ -1248,6 +1284,77 @@ func (r *Runner) sensitive(ctx context.Context, run *store.Run) ([]string, error
 		return nil, fmt.Errorf("check changes: %w", err)
 	}
 	return workspace.Sensitive(d), nil
+}
+
+// latestDone returns the latest completed execution that produced the artifact.
+func latestDone(run *store.Run, artifact string) *store.RunStep {
+	var found *store.RunStep
+	execs := run.Executions()
+	for i := range execs {
+		if execs[i].Output == artifact && execs[i].Status == store.StepDone {
+			found = &execs[i]
+		}
+	}
+	return found
+}
+
+// gateFacts reads the key facts from the latest structured artifacts: the first object with
+// a string field verdict (schemas/review.json) and the first with numeric passed and failed
+// (schemas/test.json). Read errors are ignored, the facts are display only.
+func (r *Runner) gateFacts(run *store.Run, f *Factory, d *gateDetail) {
+	for _, fs := range f.Flat() {
+		role := f.Roles[fs.Role]
+		if role == nil {
+			continue
+		}
+		out := role.OutputSpec()
+		if !out.Structured() {
+			continue
+		}
+		ex := latestDone(run, out.Name)
+		if ex == nil || ex.Name != fs.Step.Step {
+			continue
+		}
+		data, err := os.ReadFile(r.artifactPath(run.ID, out.Name))
+		if err != nil {
+			continue
+		}
+		var v map[string]any
+		if json.Unmarshal(data, &v) != nil {
+			continue
+		}
+		if val, ok := v["verdict"].(string); ok && d.Verdict == nil {
+			d.Verdict = &gateVerdict{Step: ex.Name, Artifact: out.Name, Value: val}
+		}
+		p, pok := v["passed"].(float64)
+		fl, fok := v["failed"].(float64)
+		if pok && fok && d.Tests == nil {
+			d.Tests = &gateTests{Step: ex.Name, Artifact: out.Name, Passed: int(p), Failed: int(fl)}
+		}
+	}
+}
+
+// gatePass returns the loop pass the gate belongs to: that of the last decision before it
+// that jumps back, otherwise the gate's own pass if it has on_deny.
+func gatePass(run *store.Run, f *Factory, def *Step, st store.RunStep) (pass, maxPasses int) {
+	flat := f.Flat()
+	for i := len(flat) - 1; i >= 0; i-- {
+		s := flat[i]
+		if s.Pos >= st.Index || s.Kind() != KindDecision {
+			continue
+		}
+		pass = 1
+		for _, e := range run.Executions() {
+			if e.Name == s.Step.Step && e.Iteration > pass {
+				pass = e.Iteration
+			}
+		}
+		return pass, s.Iterations()
+	}
+	if def.OnDeny != nil {
+		return st.Iteration, def.Iterations()
+	}
+	return 0, 0
 }
 
 func (r *Runner) openGate(ctx context.Context, run *store.Run, def *Step, st store.RunStep) error {
@@ -1266,10 +1373,22 @@ func (r *Runner) openGate(ctx context.Context, run *store.Run, def *Step, st sto
 		}
 	}
 	// For display only: without a diff (e.g. container gone) the human decides anyway.
-	if paths, err := r.sensitive(ctx, run); err != nil {
+	if diff, err := r.opts.Workspaces.Diff(ctx, run.WorkspaceID, false); err != nil {
 		r.log.Warn("gate: changes not checkable", "run", run.ID, "err", err)
 	} else {
-		d.Sensitive = paths
+		d.Sensitive = workspace.Sensitive(diff)
+		d.Diff = &gateDiff{Files: len(diff.Files), Additions: diff.Additions, Deletions: diff.Deletions}
+	}
+	d.CostUSD, d.BudgetUSD = run.CostUSD, run.BudgetUSD
+	var f Factory
+	if def != nil && json.Unmarshal(run.Definition, &f) == nil {
+		for _, name := range def.Show {
+			if ex := latestDone(run, name); ex != nil {
+				d.Show = append(d.Show, shownArtifact{Name: name, Step: ex.Name, Iteration: ex.Iteration})
+			}
+		}
+		r.gateFacts(run, &f, &d)
+		d.Pass, d.MaxPasses = gatePass(run, &f, def, st)
 	}
 	detail, _ := json.Marshal(d)
 	a := &store.Approval{
@@ -1537,6 +1656,15 @@ func (r *Runner) prompt(ctx context.Context, run *store.Run, f *Factory, st stor
 	}
 	if len(notes) > 0 {
 		b.WriteString("## Notes from the approvals\n\n" + strings.Join(notes, "\n") + "\n\n")
+	}
+	var history []string
+	for _, s := range execs {
+		if s.Status == store.StepLooped {
+			history = append(history, fmt.Sprintf("- Step %s (pass %d) jumped back: %s", s.Name, s.Iteration, s.Error))
+		}
+	}
+	if len(history) > 0 {
+		b.WriteString("## Run history\n\n" + strings.Join(history, "\n") + "\n\n")
 	}
 	if st.Iteration > 1 {
 		fmt.Fprintf(&b, "## Pass %d\n\nThis step runs for the %s time.", st.Iteration, ordinal(st.Iteration))

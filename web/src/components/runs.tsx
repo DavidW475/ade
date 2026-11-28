@@ -5,6 +5,7 @@ import { api, type Run, type RunStatus, type RunStep, type StepPlan, type StepSt
 import { errorMessage, formatTime, formatUSD } from "../format";
 import { runTitle } from "../runs";
 import { sandboxDefault, useSandboxInfo } from "../sandbox";
+import { Markdown } from "./Markdown";
 import { SandboxToggle } from "./sandbox";
 import { Badge, Notice } from "./ui";
 
@@ -380,7 +381,10 @@ function prettyJSON(text: string): string | null {
   }
 }
 
-/** Content of an artifact as text (Markdown is not rendered: the content comes from the agent); JSON indented. */
+/**
+ * Content of an artifact: Markdown rendered safely (the content comes from the agent: no HTML,
+ * no images, only http(s)/mailto links, the raw text stays available), JSON indented.
+ */
 export function ArtifactView({ runId, name, iteration }: { runId: string; name: string; iteration?: number }) {
   const q = useQuery({ queryKey: ["artifact", runId, name, iteration ?? 0], queryFn: () => api.artifact(runId, name, iteration) });
   if (q.isPending) return <p className="muted">Loading {name} …</p>;
@@ -391,6 +395,17 @@ export function ArtifactView({ runId, name, iteration }: { runId: string; name: 
       <>
         <Notice tone="warn">Not valid JSON – shown raw.</Notice>
         <pre className="artifact">{q.data}</pre>
+      </>
+    );
+  }
+  if (name.endsWith(".md")) {
+    return (
+      <>
+        <Markdown source={q.data} />
+        <details>
+          <summary className="muted">Raw</summary>
+          <pre className="artifact">{q.data}</pre>
+        </details>
       </>
     );
   }

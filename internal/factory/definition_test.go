@@ -28,7 +28,7 @@ func TestBuiltinFeature(t *testing.T) {
 		}
 		kinds = append(kinds, s.Step+":"+k)
 	}
-	if got := strings.Join(kinds, " "); got != "plan:role approve-plan:gate implement:role :parallel decide:decision final:gate deliver:action" {
+	if got := strings.Join(kinds, " "); got != "plan:role approve-plan:gate implement:role :parallel decide:decision assess:role final:gate deliver:action" {
 		t.Fatalf("Ablauf %s", got)
 	}
 	if !f.Roles["planner"].ReadOnly() || f.Roles["implementer"].ReadOnly() || !f.Roles["reviewer"].ReadOnly() {
@@ -94,6 +94,18 @@ flow:
   - { step: two, role: b }
 `
 
+func TestShowValid(t *testing.T) {
+	f, err := Parse("x.yaml", []byte(minimal+"  - { step: g, gate: human, show: [plan.md] }\n"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, _ := json.Marshal(f)
+	var back Factory
+	if err := json.Unmarshal(b, &back); err != nil || len(back.Flow[2].Show) != 1 || back.Flow[2].Show[0] != "plan.md" {
+		t.Fatalf("round trip %s %v", b, err)
+	}
+}
+
 func TestParseValid(t *testing.T) {
 	f, err := Parse("x.yaml", []byte(minimal), nil)
 	if err != nil {
@@ -154,6 +166,13 @@ flow:
 		"goto unknown":          {strings.ReplaceAll(minimal, "plan.md", "p.json") + "  - { step: d, when: \"one.x\", goto: zz }\n", "step zz does not exist"},
 		"goto on role":          {strings.Replace(minimal, "  - { step: two, role: b }", "  - { step: two, role: b, goto: one }", 1), "exactly one"},
 		"on_deny on role":       {strings.Replace(minimal, "  - { step: two, role: b }", "  - { step: two, role: b, on_deny: { goto: one } }", 1), "only exists for gates"},
+		"show on role":          {strings.Replace(minimal, "  - { step: two, role: b }", "  - { step: two, role: b, show: [plan.md] }", 1), "show: only exists for gates"},
+		"show unknown":          {minimal + "  - { step: g, gate: human, show: [x.md] }\n", "no role produces x.md"},
+		"show later":            {"name: x\nroles:\n  a: { permissions: read, outputs: [plan.md] }\n  b: { permissions: read, outputs: [late.md] }\nflow:\n  - { step: one, role: a }\n  - { step: g, gate: human, show: [late.md] }\n  - { step: two, role: b }\n", "only produced by a later step"},
+		"show twice":            {minimal + "  - { step: g, gate: human, show: [plan.md, plan.md] }\n", "listed twice"},
+		"show invalid":          {minimal + "  - { step: g, gate: human, show: [\"../x\"] }\n", "not a valid artifact name"},
+		"show too many":         {minimal + "  - { step: g, gate: human, show: [a1.md, a2.md, a3.md, a4.md, a5.md, a6.md] }\n", "at most 5"},
+		"show in parallel":      {strings.Replace(minimal, "  - { step: two, role: b }", "  - parallel:\n      - { step: two, role: b, show: [plan.md] }\n      - { step: three, role: b }", 1), "only roles run in parallel"},
 		"max_iterations":        {minimal + "  - { step: g, gate: human, on_deny: { goto: one }, max_iterations: 50 }\n", "between 1 and 20"},
 		"max_iterations gate":   {minimal + "  - { step: g, gate: human, max_iterations: 2 }\n", "only exists for decisions"},
 		"on_exhausted":          {strings.ReplaceAll(minimal, "plan.md", "p.json") + "  - { step: d, when: \"one.x\", goto: one, on_exhausted: retry }\n", "on_exhausted"},

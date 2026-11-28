@@ -8,6 +8,12 @@ section of each version as release notes.
 
 ### Added
 
+- **Readable factory gates** (#123): `show` on gates lists artifacts of earlier steps that the
+  approval card renders inline (Markdown without HTML, images or unsafe links). The card starts
+  with key facts: review verdict, tests, changed files and lines, pass n of max, cost and a link to
+  the diff. The `feature` template has a new read-only role `assessor` that writes `assessment.md`
+  (recommendation, requirements check, risks) before the `final` gate; `bugfix` and `refactor`
+  show their plan or fix. Roles get a "Run history" with the reasons of earlier loops.
 - **Fixed headers per MCP server**: `mcp.<name>.headers` sends non-secret headers such as
   `X-MCP-Readonly: "true"` with every request; in the sandbox the egress proxy sets them and
   overwrites the client's values (#121).

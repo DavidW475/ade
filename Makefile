@@ -28,6 +28,7 @@ go:
 test: web/node_modules
 	go test -race ./...
 	cd web && npm run typecheck
+	cd web && npm test
 
 ## lint: golangci-lint and ESLint
 lint: web/node_modules

@@ -36,6 +36,7 @@ flow:
     role: planner
   - step: approve-plan
     gate: human
+    show: [plan.md]
   - step: implement
     role: implementer
   - step: test
@@ -46,6 +47,7 @@ flow:
     max_iterations: 10
   - step: final
     gate: human
+    show: [plan.md]
     on_deny: { goto: implement }
   - step: deliver
     action: pull_request

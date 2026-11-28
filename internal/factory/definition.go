@@ -194,6 +194,8 @@ type Step struct {
 	OnExhausted string `yaml:"on_exhausted" json:"on_exhausted,omitempty"`
 	// OnDeny makes a gate jump back on denial instead of canceling the run.
 	OnDeny *OnDeny `yaml:"on_deny" json:"on_deny,omitempty"`
+	// Show are artifacts of earlier steps that a gate displays inline on its approval card.
+	Show []string `yaml:"show" json:"show,omitempty"`
 	// Parallel are role steps that run at the same time (group without a name of its own).
 	Parallel []Step `yaml:"parallel" json:"parallel,omitempty"`
 	// Unattended allows pull_request without a preceding gate (#103). If the diff changes
@@ -481,6 +483,9 @@ func (f *Factory) validate() string {
 	return ""
 }
 
+// maxShow is the most artifacts a gate shows inline.
+const maxShow = 5
+
 // Limits for parallel groups.
 const (
 	minParallel = 2
@@ -533,7 +538,7 @@ func (f *Factory) validateFlow() string {
 		}
 		at := fmt.Sprintf("flow[%d].parallel", i)
 		if s.Step != "" || s.Role != "" || s.Gate != "" || s.Action != "" || s.Goto != "" || s.When != "" ||
-			s.OnDeny != nil || s.MaxIterations != 0 || s.OnExhausted != "" {
+			s.OnDeny != nil || s.MaxIterations != 0 || s.OnExhausted != "" || len(s.Show) > 0 {
 			return at + ": a parallel group only has parallel (conditions go on the individual steps)"
 		}
 		if len(s.Parallel) < minParallel || len(s.Parallel) > maxParallel {
@@ -546,7 +551,7 @@ func (f *Factory) validateFlow() string {
 			if len(m.Parallel) > 0 {
 				return mat + ": parallel groups cannot be nested"
 			}
-			if m.Role == "" || m.Gate != "" || m.Action != "" || m.Goto != "" || m.OnDeny != nil || m.MaxIterations != 0 || m.OnExhausted != "" {
+			if m.Role == "" || m.Gate != "" || m.Action != "" || m.Goto != "" || m.OnDeny != nil || m.MaxIterations != 0 || m.OnExhausted != "" || len(m.Show) > 0 {
 				return mat + ": only roles run in parallel (role, optionally when)"
 			}
 			if r := f.Roles[m.Role]; r != nil && !r.ReadOnly() {
@@ -603,6 +608,9 @@ func (f *Factory) validateFlow() string {
 		}
 		if s.OnDeny != nil && kind != KindGate {
 			return at + ".on_deny: only exists for gates"
+		}
+		if len(s.Show) > 0 && kind != KindGate {
+			return at + ".show: only exists for gates"
 		}
 		if s.Unattended && kind != KindAction {
 			return at + ".unattended: only exists for action: pull_request"
@@ -665,6 +673,36 @@ func (f *Factory) validateFlow() string {
 		if r := f.Roles[s.Role]; r != nil {
 			for _, o := range r.Outputs {
 				producers[o.Name] = append(producers[o.Name], s.Pos)
+			}
+		}
+	}
+	for _, s := range flat {
+		if len(s.Show) == 0 {
+			continue
+		}
+		if len(s.Show) > maxShow {
+			return fmt.Sprintf("%s.show: at most %d artifacts", label(s), maxShow)
+		}
+		seen := map[string]bool{}
+		for _, a := range s.Show {
+			if !artifactRE.MatchString(a) {
+				return fmt.Sprintf("%s.show: %q is not a valid artifact name", label(s), a)
+			}
+			if seen[a] {
+				return fmt.Sprintf("%s.show: %s is listed twice", label(s), a)
+			}
+			seen[a] = true
+			if len(producers[a]) == 0 {
+				return fmt.Sprintf("%s.show: no role produces %s", label(s), a)
+			}
+			before := false
+			for _, p := range producers[a] {
+				if p < s.Pos {
+					before = true
+				}
+			}
+			if !before {
+				return fmt.Sprintf("%s.show: %s is only produced by a later step", label(s), a)
 			}
 		}
 	}
