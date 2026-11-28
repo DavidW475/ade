@@ -129,6 +129,25 @@ func (e *env) answer(step string, texts ...string) {
 	writeFile(e.t, filepath.Join(e.resp, step), b.String())
 }
 
+// answerRaw is like answer, but writes ready-made event lines (one per turn).
+func (e *env) answerRaw(step string, lines ...string) {
+	e.t.Helper()
+	writeFile(e.t, filepath.Join(e.resp, step), strings.Join(lines, "\n")+"\n")
+}
+
+// errLine is an event line of an error that ended the turn; limit and resets (RFC 3339) are optional.
+func errLine(msg, limit, resets string) string {
+	p := map[string]any{"message": msg, "turn": true}
+	if limit != "" {
+		p["limit"] = limit
+	}
+	if resets != "" {
+		p["resets_at"] = resets
+	}
+	b, _ := json.Marshal(map[string]any{"type": "error", "payload": p})
+	return string(b)
+}
+
 type env struct {
 	t       *testing.T
 	ctx     context.Context
@@ -235,7 +254,7 @@ func (e *env) boot() {
 		e.t.Fatal(err)
 	}
 	e.runner = New(Options{Store: e.st, Projects: e.ps, Workspaces: e.ws, Agents: e.agents, Gates: e.approvals,
-		DataDir: e.dataDir, Logger: e.log, Tick: 200 * time.Millisecond})
+		DataDir: e.dataDir, Logger: e.log, Tick: 200 * time.Millisecond, LimitBackoff: 200 * time.Millisecond, LimitMargin: -1})
 	if err := e.runner.Recover(e.ctx); err != nil {
 		e.t.Fatal(err)
 	}
@@ -807,5 +826,97 @@ func TestRunBranchInput(t *testing.T) {
 	}
 	if _, err := e.runner.Start(e.ctx, StartRequest{ProjectID: e.project.ID, Factory: "review-only", Task: "Check", Inputs: map[string]string{"branch": "doesnotexist"}}); err == nil {
 		t.Fatal("unknown branch without an error")
+	}
+}
+
+func (e *env) startS() string {
+	e.t.Helper()
+	v, err := e.runner.Start(e.ctx, StartRequest{ProjectID: e.project.ID, Factory: "s", Task: "Check"})
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	return v.ID
+}
+
+func TestRunTurnError(t *testing.T) {
+	e := setup(t)
+	e.answerRaw("review", errLine("boom", "", ""))
+	id := e.startS()
+	waitFor(t, "run failed", func() bool { return e.run(id).Status == store.RunFailed })
+	r := e.run(id)
+	if !strings.Contains(r.Error, "role reviewer failed: boom") || r.Steps[0].Fixes != 0 {
+		t.Fatalf("run %+v", r)
+	}
+	if _, err := e.runner.ReadArtifact(e.ctx, id, "review.json"); err == nil {
+		t.Error("review.json was written for an error turn")
+	}
+	if strings.Contains(e.inputs("review"), "is invalid as artifact") {
+		t.Errorf("correction requested for an error:\n%s", e.inputs("review"))
+	}
+}
+
+func TestRunLimitWaitResumes(t *testing.T) {
+	e := setup(t)
+	resets := time.Now().Add(1500 * time.Millisecond)
+	e.answerRaw("review", errLine("You've hit your 5-hour limit", "usage", resets.UTC().Format(time.RFC3339Nano)),
+		`{"type":"message","payload":{"role":"assistant","text":"{\"verdict\": \"approve\", \"comments\": []}"}}`)
+	id := e.startS()
+	waitFor(t, "run limited", func() bool { return e.run(id).Status == store.RunLimited })
+	if st := e.run(id).Steps[0]; st.WaitUntil == nil || st.Waits != 1 || !strings.Contains(st.Error, "waiting for usage limit") {
+		t.Fatalf("step %+v", st)
+	}
+	waitFor(t, "run done", func() bool { return e.run(id).Status == store.RunDone })
+	if time.Now().Before(resets) {
+		t.Error("session resumed before the reset time")
+	}
+	r := e.run(id)
+	if r.Steps[0].Fixes != 0 || r.Steps[0].WaitUntil != nil || r.Steps[0].Error != "" {
+		t.Fatalf("step %+v", r.Steps[0])
+	}
+	if _, err := e.runner.ReadArtifact(e.ctx, id, "review.json"); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(e.inputs("review"), "usage limit has reset") {
+		t.Errorf("no continue instruction:\n%s", e.inputs("review"))
+	}
+}
+
+func TestRunLimitBackoffAndGiveUp(t *testing.T) {
+	e := setup(t)
+	limit := errLine("API Error: 429 rate_limit_error", "rate", "")
+	e.answerRaw("review", limit, `{"type":"message","payload":{"role":"assistant","text":"{\"verdict\": \"approve\", \"comments\": []}"}}`)
+	id := e.startS()
+	waitFor(t, "run done", func() bool { return e.run(id).Status == store.RunDone })
+
+	// Always limited: fails with the limit message after MaxLimitWaits waits.
+	e.runner.opts.LimitBackoff = time.Millisecond
+	lines := make([]string, MaxLimitWaits+1)
+	for i := range lines {
+		lines[i] = limit
+	}
+	e.answerRaw("review", lines...)
+	id2 := e.startS()
+	waitFor(t, "run failed", func() bool { return e.run(id2).Status == store.RunFailed })
+	if r := e.run(id2); !strings.Contains(r.Error, "rate_limit_error") || !strings.Contains(r.Error, "still limited after") {
+		t.Fatalf("run %+v", r)
+	}
+}
+
+func TestRunLimitWaitSurvivesRestart(t *testing.T) {
+	e := setup(t)
+	resets := time.Now().Add(3 * time.Second)
+	e.answerRaw("review", errLine("limit", "usage", resets.UTC().Format(time.RFC3339Nano)),
+		`{"type":"message","payload":{"role":"assistant","text":"{\"verdict\": \"approve\", \"comments\": []}"}}`)
+	id := e.startS()
+	waitFor(t, "run limited", func() bool { return e.run(id).Status == store.RunLimited })
+	e.shutdown()
+	e.boot()
+	time.Sleep(600 * time.Millisecond)
+	if st := e.run(id).Status; st != store.RunLimited {
+		t.Fatalf("status after restart = %s", st)
+	}
+	waitFor(t, "run done", func() bool { return e.run(id).Status == store.RunDone })
+	if time.Now().Before(resets) {
+		t.Error("session resumed before the reset time")
 	}
 }

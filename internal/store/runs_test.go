@@ -4,6 +4,7 @@ import (
 	"context"
 	"path/filepath"
 	"testing"
+	"time"
 )
 
 func TestRunRepeatSteps(t *testing.T) {
@@ -62,5 +63,37 @@ func TestRunRepeatSteps(t *testing.T) {
 	}
 	if err := s.RepeatSteps(ctx, "r", 9, 9); err == nil {
 		t.Fatal("jump back to a missing position without an error")
+	}
+}
+
+func TestRunStepLimitWait(t *testing.T) {
+	ctx := context.Background()
+	s, err := Open(ctx, filepath.Join(t.TempDir(), "ade.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = s.Close() }()
+	if err := s.CreateProject(ctx, &Project{ID: "p", Name: "p", RepoPath: "/repo/p", DefaultBranch: "main"}); err != nil {
+		t.Fatal(err)
+	}
+	r := &Run{ID: "r", ProjectID: "p", Factory: "f", Definition: []byte("{}"), Status: RunRunning, Steps: []RunStep{{Name: "a", Kind: "role", Role: "dev"}}}
+	if err := s.CreateRun(ctx, r); err != nil {
+		t.Fatal(err)
+	}
+	until := time.Date(2026, 11, 28, 17, 1, 2, 0, time.UTC)
+	if err := s.UpdateRunStep(ctx, "r", 0, StepUpdate{WaitUntil: &until, Waits: Ptr(1), AddWaitedMS: 5000}); err != nil {
+		t.Fatal(err)
+	}
+	got, _ := s.GetRun(ctx, "r")
+	st := got.Steps[0]
+	if st.WaitUntil == nil || !st.WaitUntil.Equal(until) || st.Waits != 1 || st.WaitedMS != 5000 {
+		t.Fatalf("step = %+v", st)
+	}
+	if err := s.UpdateRunStep(ctx, "r", 0, StepUpdate{ClearWait: true}); err != nil {
+		t.Fatal(err)
+	}
+	got, _ = s.GetRun(ctx, "r")
+	if st := got.Steps[0]; st.WaitUntil != nil || st.Waits != 1 || st.WaitedMS != 5000 {
+		t.Fatalf("after clear: %+v", st)
 	}
 }

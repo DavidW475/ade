@@ -109,6 +109,11 @@ section of each version as release notes.
 
 ### Fixed
 
+- **Factory: CLI errors are no longer a role's answer.** If a role's turn ends with an error (e.g.
+  the Claude usage limit), the step fails with that message instead of burning the corrections
+  and failing with "no valid JSON". Usage, rate and overload limits make the run wait (new run
+  status `limited`) and resume the session after the reset time or with backoff; the wait survives
+  a restart (#126).
 - Egress exceptions “for this workspace” no longer disappear on every workspace update (WIP commit,
   end of setup, PR); they are now removed when the workspace is discarded (#79).
 - Release binaries use the sandbox image with the same version (`ade-agent-base:X.Y.Z`, also for

@@ -659,3 +659,37 @@ func TestBuildEnv(t *testing.T) {
 		t.Errorf("without terminal: %v", pipes)
 	}
 }
+
+func TestTurnError(t *testing.T) {
+	e := setup(t, "")
+	ws, err := e.ws.Create(e.ctx, e.project.ID, workspace.CreateOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	sess := &store.Session{ID: "turnerr1", WorkspaceID: ws.ID, Adapter: "fake", Status: store.SessionIdle}
+	if err := e.st.CreateSession(e.ctx, sess); err != nil {
+		t.Fatal(err)
+	}
+	m := e.newManager()
+	defer m.Close()
+	check := func(want string) {
+		t.Helper()
+		te, err := m.TurnError(e.ctx, sess.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if (want == "") != (te == nil) || (te != nil && te.Message != want) {
+			t.Fatalf("TurnError = %+v, want %q", te, want)
+		}
+	}
+	m.emit(sess.ID, adapter.TypeMessage, adapter.Message{Role: "user", Text: "go"})
+	check("")
+	m.emit(sess.ID, adapter.TypeError, adapter.Error{Message: "stderr noise"})
+	check("")
+	m.emit(sess.ID, adapter.TypeError, adapter.Error{Message: "limit", Turn: true, Limit: adapter.LimitUsage})
+	check("limit")
+	m.emit(sess.ID, adapter.TypeMessage, adapter.Message{Role: "user", Text: "again"})
+	check("")
+	m.emit(sess.ID, adapter.TypeError, adapter.Error{Message: "boom", Turn: true})
+	check("boom")
+}

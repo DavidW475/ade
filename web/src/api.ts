@@ -482,7 +482,7 @@ export interface IdeStatus {
 
 // --- Software factory (M9) ---
 
-export type RunStatus = "running" | "waiting" | "paused" | "done" | "failed" | "canceled";
+export type RunStatus = "running" | "waiting" | "paused" | "limited" | "done" | "failed" | "canceled";
 export type StepStatus = "pending" | "running" | "waiting" | "done" | "failed" | "canceled" | "skipped" | "looped";
 export type StepKind = "role" | "gate" | "action" | "decision";
 
@@ -507,6 +507,9 @@ export interface RunStep {
   error?: string;
   /** Correction rounds for an invalid structured artifact. */
   fixes?: number;
+  /** While waiting for a usage or rate limit: when the session is resumed. */
+  wait_until?: string;
+  waits?: number;
   started_at?: string;
   ended_at?: string;
 }
@@ -597,7 +600,7 @@ export interface StartRunRequest {
 }
 
 export function runActive(status: RunStatus): boolean {
-  return status === "running" || status === "waiting" || status === "paused";
+  return status === "running" || status === "waiting" || status === "paused" || status === "limited";
 }
 
 async function requestText(path: string): Promise<string> {
