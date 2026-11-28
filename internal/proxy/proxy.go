@@ -25,6 +25,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"maps"
 	"net"
 	"net/http"
 	"net/http/httputil"
@@ -34,6 +35,8 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"github.com/DavidW475/ade/internal/mcpheader"
 )
 
 // Ports of the proxy in the container.
@@ -68,6 +71,8 @@ type MCPServer struct {
 	URL string `json:"url"`
 	// Token is sent as "Authorization: Bearer" (empty: no header).
 	Token string `json:"token,omitempty"`
+	// Headers are fixed, non-secret headers set on every request, overwriting client values.
+	Headers map[string]string `json:"headers,omitempty"`
 }
 
 // MCPPath is the path prefix under which the proxy serves the MCP servers of the policy.
@@ -202,8 +207,9 @@ type compiled struct {
 }
 
 type mcpTarget struct {
-	url   *url.URL
-	token string
+	url     *url.URL
+	token   string
+	headers map[string]string
 }
 
 // DefaultAskWait is the waiting time for an egress approval without AskWaitSeconds.
@@ -268,7 +274,10 @@ func (s *Server) SetPolicy(p Policy) error {
 		if err != nil || u.Scheme != "https" || u.Host == "" || u.User != nil || !validMCPName(name) {
 			return fmt.Errorf("mcp: invalid server %q (%s)", name, m.URL)
 		}
-		mcp[name] = mcpTarget{url: u, token: m.Token}
+		if err := mcpheader.Validate(m.Headers); err != nil {
+			return fmt.Errorf("mcp.%s: %w", name, err)
+		}
+		mcp[name] = mcpTarget{url: u, token: m.Token, headers: maps.Clone(m.Headers)}
 	}
 	c := &compiled{rules: rules, secrets: secrets, mcp: mcp}
 	if p.Ask {
@@ -667,6 +676,10 @@ func (s *Server) mcp(w http.ResponseWriter, r *http.Request) {
 		out.Out.Header.Del("Proxy-Authorization")
 		if target.token != "" {
 			out.Out.Header.Set("Authorization", "Bearer "+target.token)
+		}
+		// Fixed headers overwrite whatever the client sent.
+		for k, v := range target.headers {
+			out.Out.Header.Set(k, v)
 		}
 	})
 }

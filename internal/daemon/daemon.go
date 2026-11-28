@@ -569,10 +569,10 @@ func agentMCP(cfg *config.Config, log *slog.Logger) func(bool) ([]adapter.MCPSer
 				}
 			}
 			if sandboxed {
-				servers = append(servers, adapter.MCPServer{Name: name, URL: sandbox.MCPURL(name)})
+				servers = append(servers, adapter.MCPServer{Name: name, URL: sandbox.MCPURL(name), Headers: maps.Clone(m.Headers)})
 				continue
 			}
-			srv := adapter.MCPServer{Name: name, URL: m.URL}
+			srv := adapter.MCPServer{Name: name, URL: m.URL, Headers: maps.Clone(m.Headers)}
 			if tok != "" {
 				srv.TokenEnv = mcpTokenEnv(name)
 				env = append(env, srv.TokenEnv+"="+tok)
@@ -588,7 +588,7 @@ func proxyMCP(cfg *config.Config, log *slog.Logger) func() map[string]proxy.MCPS
 	return func() map[string]proxy.MCPServer {
 		out := map[string]proxy.MCPServer{}
 		for name, m := range cfg.MCP {
-			srv := proxy.MCPServer{URL: m.URL}
+			srv := proxy.MCPServer{URL: m.URL, Headers: maps.Clone(m.Headers)}
 			if m.Token != "" {
 				tok, err := config.Resolve(m.Token)
 				if err != nil {

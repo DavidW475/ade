@@ -8,6 +8,9 @@ section of each version as release notes.
 
 ### Added
 
+- **Fixed headers per MCP server**: `mcp.<name>.headers` sends non-secret headers such as
+  `X-MCP-Readonly: "true"` with every request; in the sandbox the egress proxy sets them and
+  overwrites the client's values (#121).
 - **MCP servers for agents** (M11, ADR-027): `mcp` in `config.yaml` names remote MCP servers (e.g.
   GitHub) with a token reference. Claude Code agents get them via `--mcp-config`; in the sandbox the
   egress proxy forwards `/m/<name>` and inserts the token, the container never sees it. MCP calls go

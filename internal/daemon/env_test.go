@@ -77,7 +77,7 @@ func TestAgentMCP(t *testing.T) {
 		t.Fatal(err)
 	}
 	cfg := &config.Config{MCP: map[string]config.MCPServer{
-		"github":  {URL: "https://api.githubcopilot.com/mcp/", Token: "file:" + token},
+		"github":  {URL: "https://api.githubcopilot.com/mcp/", Token: "file:" + token, Headers: map[string]string{"X-MCP-Readonly": "true"}},
 		"public":  {URL: "https://example.com/mcp"},
 		"missing": {URL: "https://example.org/mcp", Token: "file:" + filepath.Join(dir, "nope")},
 	}}
@@ -87,6 +87,9 @@ func TestAgentMCP(t *testing.T) {
 	if len(servers) != 2 || servers[0].Name != "github" || servers[0].TokenEnv != "ADE_MCP_TOKEN_GITHUB" || servers[1].Name != "public" || servers[1].TokenEnv != "" {
 		t.Fatalf("local servers = %+v", servers)
 	}
+	if servers[0].Headers["X-MCP-Readonly"] != "true" || len(servers[1].Headers) != 0 {
+		t.Fatalf("local headers = %+v", servers)
+	}
 	if !slices.Equal(env, []string{"ADE_MCP_TOKEN_GITHUB=ghp-secret"}) {
 		t.Fatalf("local env = %q", env)
 	}
@@ -95,7 +98,13 @@ func TestAgentMCP(t *testing.T) {
 	if len(servers) != 2 || servers[0].URL != "http://proxy:8080/m/github" || servers[0].TokenEnv != "" || env != nil {
 		t.Fatalf("sandbox servers = %+v, env = %q", servers, env)
 	}
+	if servers[0].Headers["X-MCP-Readonly"] != "true" {
+		t.Fatalf("sandbox headers = %+v", servers[0].Headers)
+	}
 	px := proxyMCP(cfg, log)()
+	if px["github"].Headers["X-MCP-Readonly"] != "true" || len(px["public"].Headers) != 0 {
+		t.Fatalf("proxy headers = %+v", px)
+	}
 	if px["github"].Token != "ghp-secret" || px["public"].URL != "https://example.com/mcp" || len(px) != 2 {
 		t.Fatalf("proxy MCP = %+v", px)
 	}

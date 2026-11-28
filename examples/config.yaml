@@ -45,6 +45,7 @@ models:
 #   github:
 #     url: https://api.githubcopilot.com/mcp/
 #     token: file:~/.config/ade/secrets/github-mcp-token
+#     headers: { X-MCP-Readonly: "true" }   # fixed, non-secret request headers
 
 defaults:
   adapter: claude
