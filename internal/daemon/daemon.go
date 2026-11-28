@@ -6,11 +6,14 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"net"
 	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
+	"strings"
 	"syscall"
 	"time"
 
@@ -115,6 +118,7 @@ func Run(ctx context.Context, cfg *config.Config, version string, log *slog.Logg
 		SandboxEnv:     sandboxAdapterEnv(cfg),
 		Hooks:          newHooks(cfg, approvals, sb.HookAvailable(), log),
 		Access:         providerAccess(cfg),
+		MCP:            agentMCP(cfg, log),
 		Catalog:        provider.NewCatalog(cfg),
 		Budgets:        approvals,
 	})
@@ -401,7 +405,7 @@ func newSandbox(cfg *config.Config, version string, log *slog.Logger) *sandbox.M
 	if image == "" {
 		image = sandbox.DefaultImage(version)
 	}
-	opts := sandbox.Options{Docker: cfg.Sandbox.Docker, DataDir: cfg.DataDir, Image: image, Logger: log, Secrets: sandboxSecrets(cfg, log)}
+	opts := sandbox.Options{Docker: cfg.Sandbox.Docker, DataDir: cfg.DataDir, Image: image, Logger: log, Secrets: sandboxSecrets(cfg, log), MCP: proxyMCP(cfg, log)}
 	if exe, err := os.Executable(); err == nil {
 		if bin, err := sandbox.InstallProxyBinary(exe, filepath.Join(cfg.DataDir, "sandbox")); err == nil {
 			opts.ProxyBinary = bin
@@ -539,4 +543,62 @@ func GC(ctx context.Context, cfg *config.Config, version string, dryRun bool, lo
 	}
 	defer func() { _ = st.Close() }()
 	return newSandbox(cfg, version, log).GC(ctx, knownWorkspace(st), dryRun)
+}
+
+// mcpTokenEnv is the environment variable with the token of an MCP server (locally).
+func mcpTokenEnv(name string) string {
+	return "ADE_MCP_TOKEN_" + strings.ToUpper(strings.ReplaceAll(name, "-", "_"))
+}
+
+// agentMCP returns the MCP servers from the configuration for an agent. Locally Claude Code
+// gets the token through an environment variable; in the sandbox the URL points to the egress
+// proxy, which inserts the token (proxyMCP), so the container never sees it. Servers whose token
+// cannot be resolved are left out.
+func agentMCP(cfg *config.Config, log *slog.Logger) func(bool) ([]adapter.MCPServer, []string) {
+	return func(sandboxed bool) ([]adapter.MCPServer, []string) {
+		var servers []adapter.MCPServer
+		var env []string
+		for _, name := range slices.Sorted(maps.Keys(cfg.MCP)) {
+			m := cfg.MCP[name]
+			tok := ""
+			if m.Token != "" {
+				var err error
+				if tok, err = config.Resolve(m.Token); err != nil {
+					log.Warn("MCP token cannot be resolved, server left out", "mcp", name, "err", err)
+					continue
+				}
+			}
+			if sandboxed {
+				servers = append(servers, adapter.MCPServer{Name: name, URL: sandbox.MCPURL(name)})
+				continue
+			}
+			srv := adapter.MCPServer{Name: name, URL: m.URL}
+			if tok != "" {
+				srv.TokenEnv = mcpTokenEnv(name)
+				env = append(env, srv.TokenEnv+"="+tok)
+			}
+			servers = append(servers, srv)
+		}
+		return servers, env
+	}
+}
+
+// proxyMCP returns the MCP servers with resolved tokens for the egress proxies.
+func proxyMCP(cfg *config.Config, log *slog.Logger) func() map[string]proxy.MCPServer {
+	return func() map[string]proxy.MCPServer {
+		out := map[string]proxy.MCPServer{}
+		for name, m := range cfg.MCP {
+			srv := proxy.MCPServer{URL: m.URL}
+			if m.Token != "" {
+				tok, err := config.Resolve(m.Token)
+				if err != nil {
+					log.Warn("MCP token cannot be resolved", "mcp", name, "err", err)
+					continue
+				}
+				srv.Token = tok
+			}
+			out[name] = srv
+		}
+		return out
+	}
 }

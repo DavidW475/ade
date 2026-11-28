@@ -124,6 +124,29 @@ Agents need access to a model. You have two options:
   from your shell; put other variables into `~/.config/environment.d/ade.conf`
   (`ANTHROPIC_API_KEY=…`) and restart it.
 
+### MCP servers (optional)
+
+Claude Code agents can use remote MCP servers from `config.yaml`, for example GitHub:
+
+```sh
+install -m 600 /dev/null ~/.config/ade/secrets/github-mcp-token
+nano ~/.config/ade/secrets/github-mcp-token   # fine-grained token, read-only
+```
+
+```yaml
+mcp:
+  github:
+    url: https://api.githubcopilot.com/mcp/
+    token: file:~/.config/ade/secrets/github-mcp-token
+```
+
+After `ade restart` new agents see the tools as `mcp__github__…`. In the sandbox the container
+only knows `http://proxy:8080/m/github`; the egress proxy inserts the token. Use a **read-only**
+token: agents do not push or write to GitHub themselves, the daemon does that after your review.
+MCP calls go through the approvals like every other tool; in the sandbox everything is allowed by
+default, so restrict them per project if needed, e.g.
+`approvals: { sandbox: { allow: ["*"], ask: ["mcp__github__create_*", "mcp__github__update_*"] } }`.
+
 ### Register a project
 
 ```sh

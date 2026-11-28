@@ -210,6 +210,13 @@ still works, but then its credentials are in the container and every new workspa
 login. ADE itself does not implement providers' subscription logins
 (see [decisions.md](decisions.md#adr-010-provider-access-only-via-api-keys-or-official-clis)).
 
+**MCP servers (ADR-027):** remote MCP servers from `mcp` in `config.yaml` reach the container as
+`http://proxy:8080/m/<name>` (via `--mcp-config`). The daemon sends URL and resolved token to the
+proxy with the policy; the proxy forwards `/m/<name>/…` to the server (`https` only, through the
+same guard against internal addresses), removes the client's `Authorization` and sets
+`Bearer <token>`. Responses (SSE) are passed through unbuffered; the network view lists the calls
+as `API mcp:<name>`. No allowlist entry is needed; the user's configuration names the target.
+
 ## 5. Life cycle
 
 | Event | Action |

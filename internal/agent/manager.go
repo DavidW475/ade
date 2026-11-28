@@ -51,6 +51,10 @@ type Options struct {
 	// Access returns an adapter's access to its provider (base URL, if the CLI needs it as an
 	// argument) and whether the egress proxy measures the usage (optional).
 	Access func(adapter string, sandbox bool) (access *adapter.ProviderAccess, metered bool)
+	// MCP returns the MCP servers for an agent and the environment with their tokens
+	// (only locally; in the sandbox the egress proxy inserts them). Optional; read-only roles
+	// get none.
+	MCP func(sandbox bool) (servers []adapter.MCPServer, env []string)
 	// Catalog resolves model aliases and computes costs (nil: no aliases, built-in prices
 	// only).
 	Catalog *provider.Catalog

@@ -607,3 +607,76 @@ func TestIsOAuthToken(t *testing.T) {
 		t.Fatal("IsOAuthToken")
 	}
 }
+
+func TestMCPForwardsWithToken(t *testing.T) {
+	type seen struct{ path, query, auth, host, session string }
+	got := make(chan seen, 2)
+	upstream := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		got <- seen{r.URL.Path, r.URL.RawQuery, r.Header.Get("Authorization"), r.Host, r.Header.Get("Mcp-Session-Id")}
+		w.Header().Set("Content-Type", "text/event-stream")
+		w.Header().Set("Mcp-Session-Id", "s1")
+		_, _ = io.WriteString(w, "data: {}\n\n")
+	}))
+	defer upstream.Close()
+	up, _ := url.Parse(upstream.URL)
+	s, ts := testProxy(t, up.Host, Options{})
+	s.transport.TLSClientConfig = upstream.Client().Transport.(*http.Transport).TLSClientConfig
+
+	// Not in the policy: 404, nothing is forwarded.
+	resp, err := http.Post(ts.URL+"/m/github", "application/json", strings.NewReader("{}"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = resp.Body.Close()
+	if resp.StatusCode != http.StatusNotFound {
+		t.Fatalf("unknown server: status %d", resp.StatusCode)
+	}
+
+	if err := s.SetPolicy(Policy{MCP: map[string]MCPServer{"github": {URL: upstream.URL + "/mcp/", Token: "ghp-real"}}}); err != nil {
+		t.Fatal(err)
+	}
+	req, _ := http.NewRequest(http.MethodPost, ts.URL+"/m/github", strings.NewReader(`{"jsonrpc":"2.0"}`))
+	req.Header.Set("Authorization", "Bearer placeholder")
+	req.Header.Set("Mcp-Session-Id", "s1")
+	resp, err = http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, _ := io.ReadAll(resp.Body)
+	_ = resp.Body.Close()
+	g := <-got
+	if resp.StatusCode != 200 || string(body) != "data: {}\n\n" || resp.Header.Get("Mcp-Session-Id") != "s1" {
+		t.Fatalf("response %d %q %v", resp.StatusCode, body, resp.Header)
+	}
+	if g.path != "/mcp/" || g.auth != "Bearer ghp-real" || g.host != up.Host || g.session != "s1" {
+		t.Fatalf("upstream saw %+v", g)
+	}
+	ev := lastEvent(t, s)
+	if !ev.Allowed || ev.Provider != "mcp:github" || ev.Kind != KindAPI {
+		t.Fatalf("event %+v", ev)
+	}
+
+	// Sub paths and queries are kept.
+	resp, err = http.Get(ts.URL + "/m/github/x?y=1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = resp.Body.Close()
+	if g := <-got; g.path != "/mcp/x" || g.query != "y=1" {
+		t.Fatalf("upstream saw %+v", g)
+	}
+}
+
+func TestMCPPolicyValidation(t *testing.T) {
+	s := New(Options{Logger: slog.New(slog.DiscardHandler)})
+	for name, srv := range map[string]MCPServer{
+		"github":  {URL: "http://api.githubcopilot.com/mcp/"},
+		"Git Hub": {URL: "https://api.githubcopilot.com/mcp/"},
+		"creds":   {URL: "https://user:pw@example.com/mcp"},
+		"nohost":  {URL: "https:///mcp"},
+	} {
+		if err := s.SetPolicy(Policy{MCP: map[string]MCPServer{name: srv}}); err == nil {
+			t.Errorf("%s %s: expected an error", name, srv.URL)
+		}
+	}
+}

@@ -256,3 +256,38 @@ func TestCommandWithHook(t *testing.T) {
 		t.Error("--settings without a hook")
 	}
 }
+
+func TestCommandMCP(t *testing.T) {
+	a := &Adapter{Binary: "sh"}
+	c, err := a.Command(adapter.Spec{Task: "x", MCP: []adapter.MCPServer{
+		{Name: "github", URL: "https://api.githubcopilot.com/mcp/", TokenEnv: "ADE_MCP_TOKEN_GITHUB"},
+		{Name: "docs", URL: "http://proxy:8080/m/docs"},
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	i := slices.Index(c.Args, "--mcp-config")
+	if i < 0 || i+1 >= len(c.Args) {
+		t.Fatalf("no --mcp-config in %q", c.Args)
+	}
+	var cfg struct {
+		MCPServers map[string]struct {
+			Type    string            `json:"type"`
+			URL     string            `json:"url"`
+			Headers map[string]string `json:"headers"`
+		} `json:"mcpServers"`
+	}
+	if err := json.Unmarshal([]byte(c.Args[i+1]), &cfg); err != nil {
+		t.Fatal(err)
+	}
+	gh, docs := cfg.MCPServers["github"], cfg.MCPServers["docs"]
+	if gh.Type != "http" || gh.URL != "https://api.githubcopilot.com/mcp/" || gh.Headers["Authorization"] != "Bearer ${ADE_MCP_TOKEN_GITHUB}" {
+		t.Fatalf("github = %+v", gh)
+	}
+	if docs.URL != "http://proxy:8080/m/docs" || docs.Headers != nil {
+		t.Fatalf("docs = %+v", docs)
+	}
+	if c, _ := a.Command(adapter.Spec{Task: "x"}); slices.Contains(c.Args, "--mcp-config") {
+		t.Error("--mcp-config without servers")
+	}
+}
