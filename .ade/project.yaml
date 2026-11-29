@@ -13,6 +13,17 @@ setup:
   - go mod download
   - npm ci --prefix web --no-audit --no-fund
 
+# Quality checks: the factories' gate: checks runs them in the workspace (in the sandbox
+# container) and only creates a pull request after they passed (AGENTS.md: make test and make
+# lint before every commit).
+checks:
+  - name: test
+    run: make test
+    timeout: 20m
+  - name: lint
+    run: make lint
+    timeout: 15m
+
 # Factory runs from GitHub issues: label an issue with "ade:feature" and ADE starts the
 # feature factory for it (plan → approval → implementation → review and tests → approval → PR
 # with "Closes #N"). Only issues written by the maintainer start runs: the issue text is the

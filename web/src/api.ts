@@ -168,6 +168,8 @@ export interface GateApprovalDetail {
   show?: { name: string; step: string; iteration: number }[];
   /** Key facts (each only if known). */
   risk?: RiskAssessment;
+  /** Latest checks gate of the run (gate: checks); stale: the workspace changed since. */
+  checks?: { passed: boolean; total: number; failed?: string[]; stale?: boolean };
   verdict?: { step: string; artifact: string; value: string };
   tests?: { step: string; artifact: string; passed: number; failed: number };
   diff?: { files: number; additions: number; deletions: number };
@@ -504,7 +506,7 @@ export interface IdeStatus {
 
 export type RunStatus = "running" | "waiting" | "paused" | "limited" | "done" | "failed" | "canceled";
 export type StepStatus = "pending" | "running" | "waiting" | "done" | "failed" | "canceled" | "skipped" | "looped";
-export type StepKind = "role" | "gate" | "action" | "decision";
+export type StepKind = "role" | "gate" | "action" | "decision" | "checks";
 
 export interface RunStep {
   /** Position in the flow. */

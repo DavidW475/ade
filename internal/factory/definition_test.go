@@ -28,7 +28,7 @@ func TestBuiltinFeature(t *testing.T) {
 		}
 		kinds = append(kinds, s.Step+":"+k)
 	}
-	if got := strings.Join(kinds, " "); got != "plan:role approve-plan:gate implement:role :parallel decide:decision assess:role final:gate deliver:action" {
+	if got := strings.Join(kinds, " "); got != "plan:role approve-plan:gate implement:role quality:checks :parallel decide:decision assess:role final:gate deliver:action" {
 		t.Fatalf("Ablauf %s", got)
 	}
 	if !f.Roles["planner"].ReadOnly() || f.Roles["implementer"].ReadOnly() || !f.Roles["reviewer"].ReadOnly() {
@@ -106,6 +106,16 @@ func TestShowValid(t *testing.T) {
 	}
 }
 
+func TestChecksGateValid(t *testing.T) {
+	f, err := Parse("x.yaml", []byte(minimal+"  - { step: q, gate: checks, checks: [test, lint], on_fail: { goto: two }, max_iterations: 3, on_exhausted: continue }\n  - { step: g, gate: human, show: [checks.json] }\n"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if q := f.Flow[2]; q.Kind() != KindChecks || q.Target() != "two" || q.Iterations() != 3 {
+		t.Fatalf("checks step %+v", q)
+	}
+}
+
 func TestRiskCondition(t *testing.T) {
 	if _, err := Parse("x.yaml", []byte(minimal+"  - { step: g, gate: human, when: \"risk.level != 'low' || risk.score > 10\" }\n"), nil); err != nil {
 		t.Fatal(err)
@@ -162,29 +172,36 @@ flow:
       - { step: one, role: a }
       - { step: two, role: b }
 `, "only a later step produces"},
-		"when without artifact": {minimal + "  - { step: d, when: \"one.x == 1\", goto: one }\n", "no structured artifact"},
-		"when Syntax":           {minimal + "  - { step: d, when: \"one.x = 1\", goto: one }\n", "write comparisons with =="},
-		"when later":            {strings.Replace(minimal, "  - { step: one, role: a }\n", "  - { step: one, role: a, when: \"two.x == 1\" }\n", 1), "is not an earlier step"},
-		"when unknown":          {minimal + "  - { step: d, when: \"zz.x == 1\", goto: one }\n", "step zz does not exist"},
-		"risk field":            {minimal + "  - { step: d, when: \"risk.color == 'red'\", goto: one }\n", "risk has no field color"},
-		"risk step":             {minimal + "  - { step: risk, gate: human }\n", "reserved"},
-		"risk artifact":         {strings.Replace(minimal, "outputs: [plan.md]", "outputs: [risk.json]", 1), "reserved"},
-		"decision without when": {minimal + "  - { step: d, goto: one }\n", "needs a condition"},
-		"when without goto":     {minimal + "  - { step: d, when: \"one.x == 1\" }\n", "needs goto"},
-		"goto forward":          {strings.ReplaceAll(minimal, "plan.md", "p.json") + "  - { step: d, when: \"one.x\", goto: d }\n", "only jumps back"},
-		"goto unknown":          {strings.ReplaceAll(minimal, "plan.md", "p.json") + "  - { step: d, when: \"one.x\", goto: zz }\n", "step zz does not exist"},
-		"goto on role":          {strings.Replace(minimal, "  - { step: two, role: b }", "  - { step: two, role: b, goto: one }", 1), "exactly one"},
-		"on_deny on role":       {strings.Replace(minimal, "  - { step: two, role: b }", "  - { step: two, role: b, on_deny: { goto: one } }", 1), "only exists for gates"},
-		"show on role":          {strings.Replace(minimal, "  - { step: two, role: b }", "  - { step: two, role: b, show: [plan.md] }", 1), "show: only exists for gates"},
-		"show unknown":          {minimal + "  - { step: g, gate: human, show: [x.md] }\n", "no role produces x.md"},
-		"show later":            {"name: x\nroles:\n  a: { permissions: read, outputs: [plan.md] }\n  b: { permissions: read, outputs: [late.md] }\nflow:\n  - { step: one, role: a }\n  - { step: g, gate: human, show: [late.md] }\n  - { step: two, role: b }\n", "only produced by a later step"},
-		"show twice":            {minimal + "  - { step: g, gate: human, show: [plan.md, plan.md] }\n", "listed twice"},
-		"show invalid":          {minimal + "  - { step: g, gate: human, show: [\"../x\"] }\n", "not a valid artifact name"},
-		"show too many":         {minimal + "  - { step: g, gate: human, show: [a1.md, a2.md, a3.md, a4.md, a5.md, a6.md] }\n", "at most 5"},
-		"show in parallel":      {strings.Replace(minimal, "  - { step: two, role: b }", "  - parallel:\n      - { step: two, role: b, show: [plan.md] }\n      - { step: three, role: b }", 1), "only roles run in parallel"},
-		"max_iterations":        {minimal + "  - { step: g, gate: human, on_deny: { goto: one }, max_iterations: 50 }\n", "between 1 and 20"},
-		"max_iterations gate":   {minimal + "  - { step: g, gate: human, max_iterations: 2 }\n", "only exists for decisions"},
-		"on_exhausted":          {strings.ReplaceAll(minimal, "plan.md", "p.json") + "  - { step: d, when: \"one.x\", goto: one, on_exhausted: retry }\n", "on_exhausted"},
+		"when without artifact":    {minimal + "  - { step: d, when: \"one.x == 1\", goto: one }\n", "no structured artifact"},
+		"when Syntax":              {minimal + "  - { step: d, when: \"one.x = 1\", goto: one }\n", "write comparisons with =="},
+		"when later":               {strings.Replace(minimal, "  - { step: one, role: a }\n", "  - { step: one, role: a, when: \"two.x == 1\" }\n", 1), "is not an earlier step"},
+		"when unknown":             {minimal + "  - { step: d, when: \"zz.x == 1\", goto: one }\n", "step zz does not exist"},
+		"on_fail on human gate":    {minimal + "  - { step: g, gate: human, on_fail: { goto: one } }\n", "only exists for gate: checks"},
+		"checks on role":           {strings.Replace(minimal, "  - { step: two, role: b }", "  - { step: two, role: b, checks: [x] }", 1), "only exists for gate: checks"},
+		"on_fail forward":          {minimal + "  - { step: q, gate: checks, on_fail: { goto: q } }\n", "on_fail.goto: only jumps back"},
+		"on_fail unknown":          {minimal + "  - { step: q, gate: checks, on_fail: { goto: zz } }\n", "on_fail.goto: step zz does not exist"},
+		"checks twice":             {minimal + "  - { step: q, gate: checks, checks: [a, a] }\n", "listed twice"},
+		"checks artifact":          {strings.Replace(minimal, "outputs: [plan.md]", "outputs: [checks.json]", 1), "reserved"},
+		"checks gate is no review": {minimal + "  - { step: q, gate: checks }\n  - { step: pr, action: pull_request }\n", "needs a gate before it"},
+		"risk field":               {minimal + "  - { step: d, when: \"risk.color == 'red'\", goto: one }\n", "risk has no field color"},
+		"risk step":                {minimal + "  - { step: risk, gate: human }\n", "reserved"},
+		"risk artifact":            {strings.Replace(minimal, "outputs: [plan.md]", "outputs: [risk.json]", 1), "reserved"},
+		"decision without when":    {minimal + "  - { step: d, goto: one }\n", "needs a condition"},
+		"when without goto":        {minimal + "  - { step: d, when: \"one.x == 1\" }\n", "needs goto"},
+		"goto forward":             {strings.ReplaceAll(minimal, "plan.md", "p.json") + "  - { step: d, when: \"one.x\", goto: d }\n", "only jumps back"},
+		"goto unknown":             {strings.ReplaceAll(minimal, "plan.md", "p.json") + "  - { step: d, when: \"one.x\", goto: zz }\n", "step zz does not exist"},
+		"goto on role":             {strings.Replace(minimal, "  - { step: two, role: b }", "  - { step: two, role: b, goto: one }", 1), "exactly one"},
+		"on_deny on role":          {strings.Replace(minimal, "  - { step: two, role: b }", "  - { step: two, role: b, on_deny: { goto: one } }", 1), "only exists for gates"},
+		"show on role":             {strings.Replace(minimal, "  - { step: two, role: b }", "  - { step: two, role: b, show: [plan.md] }", 1), "show: only exists for gates"},
+		"show unknown":             {minimal + "  - { step: g, gate: human, show: [x.md] }\n", "no role produces x.md"},
+		"show later":               {"name: x\nroles:\n  a: { permissions: read, outputs: [plan.md] }\n  b: { permissions: read, outputs: [late.md] }\nflow:\n  - { step: one, role: a }\n  - { step: g, gate: human, show: [late.md] }\n  - { step: two, role: b }\n", "only produced by a later step"},
+		"show twice":               {minimal + "  - { step: g, gate: human, show: [plan.md, plan.md] }\n", "listed twice"},
+		"show invalid":             {minimal + "  - { step: g, gate: human, show: [\"../x\"] }\n", "not a valid artifact name"},
+		"show too many":            {minimal + "  - { step: g, gate: human, show: [a1.md, a2.md, a3.md, a4.md, a5.md, a6.md] }\n", "at most 5"},
+		"show in parallel":         {strings.Replace(minimal, "  - { step: two, role: b }", "  - parallel:\n      - { step: two, role: b, show: [plan.md] }\n      - { step: three, role: b }", 1), "only roles run in parallel"},
+		"max_iterations":           {minimal + "  - { step: g, gate: human, on_deny: { goto: one }, max_iterations: 50 }\n", "between 1 and 20"},
+		"max_iterations gate":      {minimal + "  - { step: g, gate: human, max_iterations: 2 }\n", "only exists for decisions"},
+		"on_exhausted":             {strings.ReplaceAll(minimal, "plan.md", "p.json") + "  - { step: d, when: \"one.x\", goto: one, on_exhausted: retry }\n", "on_exhausted"},
 		"loop input without jump back": {`name: x
 roles:
   a: { inputs: [r.json] }

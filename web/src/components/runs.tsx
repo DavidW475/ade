@@ -44,6 +44,7 @@ export function StepStatusBadge({ status }: { status: StepStatus }) {
 
 function stepKindLabel(st: Pick<RunStep, "kind" | "role" | "read_only">): string {
   if (st.kind === "gate") return "approval";
+  if (st.kind === "checks") return "checks";
   if (st.kind === "action") return "pull request";
   if (st.kind === "decision") return "decision";
   return `${st.role ?? "role"}${st.read_only ? " · read-only" : ""}`;
@@ -67,7 +68,7 @@ function units(steps: RunStep[]): RunStep[][] {
 }
 
 function kindIcon(st: RunStep): string {
-  return st.kind === "gate" ? "◆" : st.kind === "action" ? "⇪" : st.kind === "decision" ? "↺" : st.read_only ? "◎" : "●";
+  return st.kind === "gate" ? "◆" : st.kind === "checks" ? "✓" : st.kind === "action" ? "⇪" : st.kind === "decision" ? "↺" : st.read_only ? "◎" : "●";
 }
 
 /** Condition and jump back of a step, short (for pipeline and start dialog). */
@@ -93,6 +94,11 @@ export function PlanNote({ step, plan }: { step: Pick<RunStep, "kind">; plan?: S
       {plan.goto && step.kind === "gate" && (
         <span className="pcond loop" title={`at most ${plan.max_iterations ?? "?"} passes`}>
           Deny ↺ back to <strong>{plan.goto}</strong>
+        </span>
+      )}
+      {plan.goto && step.kind === "checks" && (
+        <span className="pcond loop" title={`at most ${plan.max_iterations ?? "?"} passes`}>
+          Fail ↺ back to <strong>{plan.goto}</strong>
         </span>
       )}
     </>
@@ -283,7 +289,7 @@ export function StartRunForm({ projectId, onCancel }: { projectId: string; onCan
         {chosen?.description && <p className="hint">{chosen.description}</p>}
         {chosen?.steps && (
           <p className="hint">
-            {chosen.steps.map((s) => (s.kind === "gate" ? `◆ ${s.name}` : s.kind === "action" ? "⇪ PR" : s.kind === "decision" ? `↺ ${s.name}` : `${s.role}${s.read_only ? " (read-only)" : ""}`)).join(" → ")}
+            {chosen.steps.map((s) => (s.kind === "gate" ? `◆ ${s.name}` : s.kind === "checks" ? `✓ ${s.name}` : s.kind === "action" ? "⇪ PR" : s.kind === "decision" ? `↺ ${s.name}` : `${s.role}${s.read_only ? " (read-only)" : ""}`)).join(" → ")}
           </p>
         )}
         {broken.map((f) => (

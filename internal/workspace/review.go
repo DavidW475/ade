@@ -2,8 +2,11 @@ package workspace
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
+	"io"
 	"path"
 	"slices"
 	"strings"
@@ -499,6 +502,23 @@ func (m *Manager) Risk(ctx context.Context, id string) (*risk.Assessment, error)
 	}
 	a := risk.Assess(d, cfg)
 	return &a, nil
+}
+
+// State returns a fingerprint of the workspace's changes against the base commit (paths,
+// status and patches). It stays the same when the changes are committed and changes with every
+// edit; a factory run uses it to check that a pull request contains what its checks tested.
+func (m *Manager) State(ctx context.Context, id string) (string, error) {
+	d, err := m.Diff(ctx, id, true)
+	if err != nil {
+		return "", err
+	}
+	h := sha256.New()
+	_, _ = fmt.Fprintf(h, "%s\n", d.Base)
+	for _, f := range d.Files {
+		_, _ = fmt.Fprintf(h, "%s\x00%s\x00%s\x00%d\x00%d\x00%v\x00%d\x00", f.Path, f.OldPath, f.Status, f.Additions, f.Deletions, f.Binary, len(f.Patch))
+		_, _ = io.WriteString(h, f.Patch)
+	}
+	return hex.EncodeToString(h.Sum(nil)), nil
 }
 
 // SensitivePaths are paths whose changes a human must see before a push: workflows and

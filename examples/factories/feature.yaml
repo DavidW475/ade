@@ -1,4 +1,4 @@
-# Factory "feature": plan → approval → implementation → review and test in parallel → back to the
+# Factory "feature": plan → approval → implementation → project checks → review and test in parallel → back to the
 # implementation if needed → assessment → approval → pull request. Goes (adapted) to .ade/factories/feature.yaml
 # in the repository; without an own file ADE uses this template. Structure: doc/factory.md.
 name: feature
@@ -20,8 +20,8 @@ roles:
     model: sonnet
     permissions: write
     prompt: prompts/implementer.md
-    # review.json and test.json only exist from the second pass on (feedback).
-    inputs: [plan.md, review.json, test.json]
+    # review.json, test.json and checks.json only exist from the second pass on (feedback).
+    inputs: [plan.md, review.json, test.json, checks.json]
     outputs: [summary.md]
 
   reviewer:
@@ -56,6 +56,10 @@ flow:
     show: [plan.md]                # the card shows the plan inline
   - step: implement
     role: implementer
+  - step: quality
+    gate: checks                   # ADE runs checks from .ade/project.yaml (skipped without checks)
+    on_fail: { goto: implement }   # the implementer gets checks.json with the failing output
+    max_iterations: 3
   - parallel:
       - { step: review, role: reviewer }
       - { step: test, role: tester }

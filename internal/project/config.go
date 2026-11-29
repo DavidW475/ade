@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"time"
 
 	"go.yaml.in/yaml/v3"
 
@@ -47,6 +48,47 @@ type Config struct {
 	SCM *scm.Override `yaml:"scm" json:"scm,omitempty"`
 	// Risk tunes the risk assessment of changes (M14).
 	Risk *risk.Config `yaml:"risk" json:"risk,omitempty"`
+	// Checks are the project's quality commands (tests, lint, build) that gate: checks runs in
+	// the workspace (#130).
+	Checks []Check `yaml:"checks" json:"checks,omitempty"`
+	// ChecksRequired: a factory with action: pull_request must have a gate: checks.
+	ChecksRequired bool `yaml:"checks_required" json:"checks_required,omitempty"`
+}
+
+// Check is a quality command of the project.
+type Check struct {
+	Name string `yaml:"name" json:"name"`
+	Run  string `yaml:"run" json:"run"`
+	// Timeout of the command (default DefaultCheckTimeout, at most MaxCheckTimeout).
+	Timeout time.Duration `yaml:"timeout" json:"timeout_ns,omitempty"`
+}
+
+// Limits for checks.
+const (
+	DefaultCheckTimeout = 15 * time.Minute
+	MaxCheckTimeout     = 2 * time.Hour
+	maxChecks           = 20
+)
+
+// CheckTimeout returns the effective timeout.
+func (c Check) CheckTimeout() time.Duration {
+	if c.Timeout <= 0 {
+		return DefaultCheckTimeout
+	}
+	return c.Timeout
+}
+
+// FindCheck returns the check with the name (nil: none); c may be nil.
+func (c *Config) FindCheck(name string) *Check {
+	if c == nil {
+		return nil
+	}
+	for i := range c.Checks {
+		if c.Checks[i].Name == name {
+			return &c.Checks[i]
+		}
+	}
+	return nil
 }
 
 // Budget are cost limits in USD; 0 means no limit.
@@ -139,6 +181,23 @@ func (c *Config) validate(ctx context.Context) string {
 	}
 	if msg := c.Risk.Validate(); msg != "" {
 		return msg
+	}
+	if len(c.Checks) > maxChecks {
+		return fmt.Sprintf("checks: at most %d", maxChecks)
+	}
+	for i, ch := range c.Checks {
+		if !triggerNameRE.MatchString(ch.Name) {
+			return fmt.Sprintf("checks[%d].name: %q is invalid (lowercase letters, digits, - and _)", i, ch.Name)
+		}
+		if c.FindCheck(ch.Name) != &c.Checks[i] {
+			return fmt.Sprintf("checks[%d].name: %s already exists", i, ch.Name)
+		}
+		if strings.TrimSpace(ch.Run) == "" || len(ch.Run) > 4096 {
+			return fmt.Sprintf("checks.%s.run: 1 to 4096 characters", ch.Name)
+		}
+		if ch.Timeout < 0 || ch.Timeout > MaxCheckTimeout {
+			return fmt.Sprintf("checks.%s.timeout: at most %s", ch.Name, MaxCheckTimeout)
+		}
 	}
 	if b := c.Budget; b != nil {
 		for _, v := range []struct {

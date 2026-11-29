@@ -35,6 +35,7 @@ const (
 const (
 	KindRole   = "role"
 	KindGate   = "gate"
+	KindChecks = "checks"
 	KindAction = "action"
 	// KindDecision jumps back if when is true (goto, max_iterations).
 	KindDecision = "decision"
@@ -70,6 +71,13 @@ const (
 
 // GateHuman waits for an approval in the dashboard.
 const GateHuman = "human"
+
+// GateChecks runs the project's checks (checks in project.yaml) in the workspace; the step kind
+// is KindChecks, so it never counts as a human review.
+const GateChecks = "checks"
+
+// ChecksArtifact is the result of a checks gate.
+const ChecksArtifact = "checks.json"
 
 // Adapters are the adapters a role may name (structured agents, no pty).
 var Adapters = []string{"claude", "codex"}
@@ -208,6 +216,10 @@ type Step struct {
 	// Unattended allows pull_request without a preceding gate (#103). If the diff changes
 	// sensitive paths (SensitivePaths), the run still waits for an approval.
 	Unattended bool `yaml:"unattended" json:"unattended,omitempty"`
+	// Checks are the names of the checks a gate: checks runs (empty: all from project.yaml).
+	Checks []string `yaml:"checks" json:"checks,omitempty"`
+	// OnFail makes a checks gate jump back when a check fails instead of failing the run.
+	OnFail *OnDeny `yaml:"on_fail" json:"on_fail,omitempty"`
 }
 
 // OnDeny is a gate's jump back on denial.
@@ -220,6 +232,8 @@ func (s *Step) Kind() string {
 	switch {
 	case s.Role != "":
 		return KindRole
+	case s.Gate == GateChecks:
+		return KindChecks
 	case s.Gate != "":
 		return KindGate
 	case s.Action != "":
@@ -242,6 +256,9 @@ func (s *Step) Iterations() int {
 func (s *Step) Target() string {
 	if s.OnDeny != nil {
 		return s.OnDeny.Goto
+	}
+	if s.OnFail != nil {
+		return s.OnFail.Goto
 	}
 	return s.Goto
 }
@@ -452,8 +469,8 @@ func (f *Factory) validate() string {
 			if other, ok := outputs[o.Name]; ok {
 				return fmt.Sprintf("%s.outputs: %s is already produced by role %s", at, o.Name, other)
 			}
-			if o.Name == RiskArtifact {
-				return fmt.Sprintf("%s.outputs: %s is reserved for the daemon's risk assessment", at, o.Name)
+			if o.Name == RiskArtifact || o.Name == ChecksArtifact {
+				return fmt.Sprintf("%s.outputs: %s is reserved for the daemon (risk assessment, checks)", at, o.Name)
 			}
 			if o.Schema != "" {
 				if !strings.HasSuffix(o.Name, ".json") {
@@ -469,6 +486,11 @@ func (f *Factory) validate() string {
 			if !artifactRE.MatchString(in) {
 				return fmt.Sprintf("%s.inputs: %q is not a valid file name", at, in)
 			}
+		}
+	}
+	for _, s := range f.Flat() {
+		if s.Kind() == KindChecks {
+			outputs[ChecksArtifact] = "(gate: checks)"
 		}
 	}
 	for _, in := range f.roleNames() {
@@ -628,11 +650,17 @@ func (f *Factory) validateFlow() string {
 		if s.Unattended && kind != KindAction {
 			return at + ".unattended: only exists for action: pull_request"
 		}
-		if s.OnExhausted != "" && kind != KindDecision {
-			return at + ".on_exhausted: only exists for decisions (goto)"
+		if s.OnFail != nil && kind != KindChecks {
+			return at + ".on_fail: only exists for gate: checks"
 		}
-		if s.MaxIterations != 0 && kind != KindDecision && s.OnDeny == nil {
-			return at + ".max_iterations: only exists for decisions (goto) and gates with on_deny"
+		if len(s.Checks) > 0 && kind != KindChecks {
+			return at + ".checks: only exists for gate: checks"
+		}
+		if s.OnExhausted != "" && kind != KindDecision && s.OnFail == nil {
+			return at + ".on_exhausted: only exists for decisions (goto) and checks with on_fail"
+		}
+		if s.MaxIterations != 0 && kind != KindDecision && s.OnDeny == nil && s.OnFail == nil {
+			return at + ".max_iterations: only exists for decisions (goto), gates with on_deny and checks with on_fail"
 		}
 		if s.MaxIterations < 0 || s.MaxIterations > MaxIterations {
 			return fmt.Sprintf("%s.max_iterations: between 1 and %d", at, MaxIterations)
@@ -641,6 +669,8 @@ func (f *Factory) validateFlow() string {
 			field := "goto"
 			if s.OnDeny != nil {
 				field = "on_deny.goto"
+			} else if s.OnFail != nil {
+				field = "on_fail.goto"
 			}
 			p, ok := pos[t]
 			if !ok {
@@ -664,7 +694,15 @@ func (f *Factory) validateFlow() string {
 			}
 		case KindGate:
 			if s.Gate != GateHuman {
-				return fmt.Sprintf("%s.gate: %q is invalid (allowed: human)", at, s.Gate)
+				return fmt.Sprintf("%s.gate: %q is invalid (allowed: human, checks)", at, s.Gate)
+			}
+		case KindChecks:
+			seen := map[string]bool{}
+			for _, c := range s.Checks {
+				if !ValidName(c) || seen[c] {
+					return fmt.Sprintf("%s.checks: %q is invalid or listed twice", at, c)
+				}
+				seen[c] = true
 			}
 		case KindAction:
 			if s.Action != ActionPullRequest {
@@ -683,6 +721,9 @@ func (f *Factory) validateFlow() string {
 	// reachable through a jump back from behind the producer.
 	producers := map[string][]int{}
 	for _, s := range flat {
+		if s.Kind() == KindChecks {
+			producers[ChecksArtifact] = append(producers[ChecksArtifact], s.Pos)
+		}
 		if r := f.Roles[s.Role]; r != nil {
 			for _, o := range r.Outputs {
 				producers[o.Name] = append(producers[o.Name], s.Pos)
