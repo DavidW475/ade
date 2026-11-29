@@ -16,6 +16,7 @@ import (
 
 	"github.com/DavidW475/ade/internal/approval"
 	"github.com/DavidW475/ade/internal/git"
+	"github.com/DavidW475/ade/internal/scm"
 )
 
 // ConfigFile is the path of the project configuration relative to the repository.
@@ -41,6 +42,8 @@ type Config struct {
 	Budget *Budget `yaml:"budget" json:"budget,omitempty"`
 	// Triggers start factory runs automatically (M10).
 	Triggers []Trigger `yaml:"triggers" json:"triggers,omitempty"`
+	// SCM sets the provider if the remote URL doesn't reveal it (M13).
+	SCM *scm.Override `yaml:"scm" json:"scm,omitempty"`
 }
 
 // Budget are cost limits in USD; 0 means no limit.
@@ -126,6 +129,9 @@ func (c *Config) validate(ctx context.Context) string {
 		return err.Error()
 	}
 	if msg := validateTriggers(c.Triggers); msg != "" {
+		return msg
+	}
+	if msg := c.SCM.Validate(); msg != "" {
 		return msg
 	}
 	if b := c.Budget; b != nil {

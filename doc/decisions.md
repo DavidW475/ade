@@ -507,3 +507,19 @@ ones as *superseded by ADR-xxx* instead of deleting them.
   survives a daemon restart; waiting time does not count towards `max_duration`.
 - **Consequences:** classification is best effort on message texts of the CLIs, which are not a
   stable API; an unknown text fails with the real message, which is the safe direction.
+
+## ADR-029: SCM providers behind an interface
+
+- **Context:** pull requests and issue triggers called the GitHub CLI directly in `workspace` and
+  `trigger`. Azure DevOps (M13), PR follow-up (#128) and auto-merge (M14) would have added more
+  provider-specific calls in more places.
+- **Decision:** `internal/scm` defines a `Provider` (create, read and merge pull requests, list
+  issues, comment, the line that closes an issue) and a registry that picks the provider from the
+  host of the `origin` remote: `dev.azure.com` and `*.visualstudio.com` are Azure DevOps, every other
+  host (and a repository without a parseable remote) is GitHub, whose CLI resolves GitHub Enterprise
+  hosts itself – this keeps the earlier behaviour. `scm` in `project.yaml` overrides the
+  detection. The GitHub provider keeps using `gh` with the user's login on the host; no
+  credentials go to a workspace or container. Issue numbers stay integers (GitHub issues and Azure
+  DevOps work items are both numeric).
+- **Consequences:** `gh` is only called in `internal/scm`. New providers are a new file in that
+  package. An Azure DevOps remote now gets a clear "not supported yet" error until #133.

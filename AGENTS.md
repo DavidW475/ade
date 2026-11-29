@@ -45,7 +45,8 @@ configuration with a different port and data directory (see
 | `internal/proxy/` | Egress proxy `ade proxy`: allowlist, protection against internal targets, secret injection, token counting, control API, questions (hook, `on_blocked: ask`) |
 | `internal/approval/` | Approvals: queue, rules from `approvals` in `project.yaml`, `ade hook pretooluse`, egress exceptions, budget approvals |
 | `internal/factory/` | Software factory: definitions (`.ade/factories`, templates from `examples/factories`), runner (runs, gates, artifacts, loops, parallel steps, resuming after restart), conditions and schemas |
-| `internal/trigger/` | Triggers for runs: GitHub issues with a label (polling via `gh`), schedule |
+| `internal/trigger/` | Triggers for runs: issues with a label (polling through `internal/scm`), schedule |
+| `internal/scm/` | SCM providers (GitHub via `gh`, later Azure DevOps): pull requests, issues, comments; detection from the remote URL |
 | `internal/mcpheader/` | Validation of fixed MCP request headers (`mcp.<name>.headers`), shared by config and proxy |
 | `internal/cron/` | Cron expressions (5 fields) and dates |
 | `web/` | Dashboard (Vite + React + TypeScript, Monaco Diff Editor) |

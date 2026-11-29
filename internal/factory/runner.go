@@ -1489,7 +1489,7 @@ func (r *Runner) deliver(ctx context.Context, run *store.Run, st store.RunStep) 
 	}
 	pctx, cancel := context.WithTimeout(ctx, workspace.PushTimeout+time.Minute)
 	defer cancel()
-	w, err := r.opts.Workspaces.PullRequest(pctx, run.WorkspaceID, workspace.PRRequest{Title: d.Title, Body: r.prBody(run, d.Body)})
+	w, err := r.opts.Workspaces.PullRequest(pctx, run.WorkspaceID, workspace.PRRequest{Title: d.Title, Body: r.prBody(run, d.Body), Closes: run.Closes})
 	if err != nil {
 		return fmt.Errorf("pull request: %w", err)
 	}
@@ -1531,12 +1531,10 @@ func reviewed(run *store.Run) bool {
 	return ok
 }
 
-// prBody adds factory and artifacts to the PR description.
+// prBody adds factory and artifacts to the PR description. The line that closes the issue
+// comes from the SCM provider (workspace.PRRequest.Closes).
 func (r *Runner) prBody(run *store.Run, draft string) string {
 	var b strings.Builder
-	if run.Closes > 0 {
-		fmt.Fprintf(&b, "Closes #%d\n\n", run.Closes)
-	}
 	fmt.Fprintf(&b, "## Software factory\n\nFactory `%s` · run `%s`", run.Factory, run.ID)
 	if run.Trigger != "" {
 		fmt.Fprintf(&b, " · trigger `%s`", run.Trigger)
@@ -1555,9 +1553,6 @@ func (r *Runner) prBody(run *store.Run, draft string) string {
 	}
 	body := b.String() + draft
 	if len(body) > 60<<10 {
-		if run.Closes > 0 {
-			return fmt.Sprintf("Closes #%d\n\n%s", run.Closes, draft)
-		}
 		return draft
 	}
 	return body

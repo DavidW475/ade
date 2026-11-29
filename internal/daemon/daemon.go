@@ -32,6 +32,7 @@ import (
 	"github.com/DavidW475/ade/internal/provider"
 	"github.com/DavidW475/ade/internal/proxy"
 	"github.com/DavidW475/ade/internal/sandbox"
+	"github.com/DavidW475/ade/internal/scm"
 	"github.com/DavidW475/ade/internal/store"
 	"github.com/DavidW475/ade/internal/trigger"
 	"github.com/DavidW475/ade/internal/workspace"
@@ -57,7 +58,9 @@ func Run(ctx context.Context, cfg *config.Config, version string, log *slog.Logg
 	defer func() { _ = st.Close() }()
 
 	projects := project.NewService(st)
+	scms := scm.New(scm.Options{})
 	workspaces := workspace.NewManager(st, projects, cfg.WorkspacesDir, log)
+	workspaces.SetSCM(scms)
 	if err := workspaces.Recover(ctx); err != nil {
 		return err
 	}
@@ -140,7 +143,7 @@ func Run(ctx context.Context, cfg *config.Config, version string, log *slog.Logg
 	defer runs.Close()
 
 	// Runs before runs.Close (defer order): no new runs while the runner ends.
-	triggers := trigger.New(trigger.Options{Store: st, Projects: projects, Runs: runs, Logger: log})
+	triggers := trigger.New(trigger.Options{Store: st, Projects: projects, Runs: runs, SCM: scms, Logger: log})
 	triggers.Start()
 	defer triggers.Close()
 

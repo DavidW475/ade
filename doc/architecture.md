@@ -75,6 +75,7 @@ flowchart LR
 | `approval` | Approval queue; blocking requests from agents/hooks. |
 | `factory` | Factory definitions and run state machine (see [factory.md](factory.md)). |
 | `trigger` | Triggers: GitHub issues with a label and schedules start runs (`triggers` in `project.yaml`). |
+| `scm` | SCM providers (GitHub via `gh`, Azure DevOps): pull requests, issues, comments; provider from the remote URL (ADR-029). |
 | `provider` | Adapter → provider, model aliases, price table and cost calculation (M8, [4.4](#44-costs-and-budgets)). |
 | `store` | SQLite with migrations; events, sessions, runs, approvals. |
 | `config` | Global (`~/.config/ade/config.yaml`) and project configuration (`.ade/`). |

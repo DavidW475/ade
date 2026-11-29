@@ -8,6 +8,10 @@ section of each version as release notes.
 
 ### Added
 
+- **SCM providers** (M13, #132, ADR-029): pull requests, issue triggers and comments go through
+  the new package `internal/scm`. The provider is detected from the `origin` remote; `scm` in
+  `project.yaml` sets it for GitHub Enterprise or Azure DevOps Server hosts. GitHub keeps using
+  `gh`; Azure DevOps follows in #133.
 - **Readable factory gates** (#123): `show` on gates lists artifacts of earlier steps that the
   approval card renders inline (Markdown without HTML, images or unsafe links). The card starts
   with key facts: review verdict, tests, changed files and lines, pass n of max, cost and a link to

@@ -20,6 +20,7 @@ import (
 	"github.com/DavidW475/ade/internal/git"
 	"github.com/DavidW475/ade/internal/project"
 	"github.com/DavidW475/ade/internal/sandbox"
+	"github.com/DavidW475/ade/internal/scm"
 	"github.com/DavidW475/ade/internal/store"
 )
 
@@ -50,7 +51,7 @@ type Manager struct {
 	beforeDelete func(ctx context.Context, id string) error
 	// busyCheck runs before merge and PR (review.go).
 	busyCheck func(ctx context.Context, id string) error
-	gh        string
+	scm       *scm.Registry
 	locks     map[string]*wsLock
 
 	// sandbox is nil if the daemon runs without the Docker sandbox.
@@ -70,7 +71,7 @@ func NewManager(st *store.Store, projects *project.Service, dir string, log *slo
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	return &Manager{store: st, projects: projects, dir: dir, log: log, ctx: ctx, cancel: cancel,
-		setup: map[string]*setupRun{}, gh: "gh", locks: map[string]*wsLock{}}
+		setup: map[string]*setupRun{}, scm: scm.New(scm.Options{}), locks: map[string]*wsLock{}}
 }
 
 // Recover marks workspaces whose creation or setup was interrupted during the last run.

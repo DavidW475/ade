@@ -1,12 +1,9 @@
 package workspace
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"fmt"
-	"os"
-	"os/exec"
 	"path"
 	"slices"
 	"strings"
@@ -15,6 +12,7 @@ import (
 
 	"github.com/DavidW475/ade/internal/apperr"
 	"github.com/DavidW475/ade/internal/git"
+	"github.com/DavidW475/ade/internal/scm"
 	"github.com/DavidW475/ade/internal/store"
 )
 
@@ -25,11 +23,8 @@ import (
 // Remote is the main repository's remote that pull requests are pushed to.
 const Remote = "origin"
 
-// Time limits for network steps.
-const (
-	PushTimeout = 3 * time.Minute
-	GHTimeout   = 2 * time.Minute
-)
+// PushTimeout limits the push of a branch.
+const PushTimeout = 3 * time.Minute
 
 // RoleFeedback marks sessions that came from “Give feedback”.
 const RoleFeedback = "feedback"
@@ -42,11 +37,26 @@ func (m *Manager) SetBusyCheck(fn func(ctx context.Context, id string) error) {
 	m.busyCheck = fn
 }
 
-// SetGitHubCLI sets the path to the gh binary (default: gh in PATH).
-func (m *Manager) SetGitHubCLI(path string) {
+// SetSCM sets the SCM providers for pull requests (default: scm.New with gh in PATH).
+func (m *Manager) SetSCM(r *scm.Registry) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	m.gh = path
+	m.scm = r
+}
+
+// SetGitHubCLI sets the path to the gh binary (default: gh in PATH).
+func (m *Manager) SetGitHubCLI(path string) { m.SetSCM(scm.New(scm.Options{GH: path})) }
+
+// provider returns the SCM provider of the project repository.
+func (m *Manager) provider(ctx context.Context, projectID, repo string) (scm.Provider, scm.Repo, error) {
+	m.mu.Lock()
+	reg := m.scm
+	m.mu.Unlock()
+	var o *scm.Override
+	if v, err := m.projects.Get(ctx, projectID); err == nil && v.Config != nil {
+		o = v.Config.SCM
+	}
+	return reg.Resolve(ctx, repo, Remote, o)
 }
 
 func (m *Manager) checkBusy(ctx context.Context, id string) error {
@@ -321,9 +331,13 @@ type PRRequest struct {
 	Title string `json:"title,omitempty"`
 	Body  string `json:"body,omitempty"`
 	Draft bool   `json:"draft,omitempty"`
+	// Closes is an issue that the pull request closes on merge (0: none); the provider writes
+	// the matching line at the top of the description.
+	Closes int `json:"closes,omitempty"`
 }
 
-// PullRequest pushes the branch from the host to the remote and creates a pull request with gh.
+// PullRequest pushes the branch from the host to the remote and creates a pull request through
+// the project's SCM provider.
 // If one already exists, the push only updates it.
 func (m *Manager) PullRequest(ctx context.Context, id string, req PRRequest) (*store.Workspace, error) {
 	if err := m.checkBusy(ctx, id); err != nil {
@@ -345,19 +359,15 @@ func (m *Manager) PullRequest(ctx context.Context, id string, req PRRequest) (*s
 	if err != nil {
 		return nil, err
 	}
-	if _, err := git.RemoteURL(ctx, p.RepoPath, Remote); err != nil {
-		return nil, apperr.Invalid("the project repository has no remote %q – PRs need a GitHub remote", Remote)
+	prov, repo, err := m.provider(ctx, p.ID, p.RepoPath)
+	if err != nil {
+		return nil, err
+	}
+	if repo.URL == "" {
+		return nil, apperr.Invalid("the project repository has no remote %q – pull requests need one", Remote)
 	}
 	if w.HeadCommit == w.BaseCommit {
 		return nil, apperr.Invalid("no changes for a pull request")
-	}
-	m.mu.Lock()
-	gh := m.gh
-	m.mu.Unlock()
-	if w.PRURL == "" {
-		if _, err := exec.LookPath(gh); err != nil {
-			return nil, apperr.Invalid("GitHub CLI (gh) not found – install it and run `gh auth login`")
-		}
 	}
 
 	pctx, cancel := context.WithTimeout(ctx, PushTimeout)
@@ -383,52 +393,19 @@ func (m *Manager) PullRequest(ctx context.Context, id string, req PRRequest) (*s
 			req.Body = d.Body
 		}
 	}
-	url, err := m.createPR(ctx, gh, p.RepoPath, w, req)
+	if req.Closes > 0 {
+		req.Body = prov.ClosesLine(req.Closes) + "\n\n" + req.Body
+	}
+	pr, err := prov.CreatePR(ctx, repo, scm.PRSpec{Head: w.Branch, Base: w.BaseBranch, Title: req.Title, Body: req.Body, Draft: req.Draft})
 	if err != nil {
 		return nil, err
 	}
+	url := pr.URL
 	if err := m.store.UpdateWorkspace(ctx, id, store.WorkspaceUpdate{PRURL: &url}); err != nil {
 		return nil, err
 	}
 	m.log.Info("pull request created", "id", id, "url", url)
 	return m.store.GetWorkspace(ctx, id)
-}
-
-func (m *Manager) createPR(ctx context.Context, gh, repo string, w *store.Workspace, req PRRequest) (string, error) {
-	args := []string{"pr", "create", "--head", w.Branch, "--base", w.BaseBranch, "--title", req.Title, "--body-file", "-"}
-	if req.Draft {
-		args = append(args, "--draft")
-	}
-	out, stderr, err := runGH(ctx, gh, repo, req.Body, args...)
-	if err != nil && strings.Contains(stderr, "already exists") {
-		out, stderr, err = runGH(ctx, gh, repo, "", "pr", "view", w.Branch, "--json", "url", "--jq", ".url")
-	}
-	if err != nil {
-		msg := strings.TrimSpace(stderr)
-		if msg == "" {
-			msg = err.Error()
-		}
-		return "", apperr.Conflict("gh pr create failed: %s", msg)
-	}
-	for _, line := range strings.Split(strings.TrimSpace(out), "\n") {
-		if l := strings.TrimSpace(line); strings.HasPrefix(l, "https://") || strings.HasPrefix(l, "http://") {
-			return l, nil
-		}
-	}
-	return "", fmt.Errorf("gh returned no PR URL: %q", out)
-}
-
-func runGH(ctx context.Context, gh, dir, stdin string, args ...string) (string, string, error) {
-	ctx, cancel := context.WithTimeout(ctx, GHTimeout)
-	defer cancel()
-	cmd := exec.CommandContext(ctx, gh, args...) //nolint:gosec // G204: fixed arguments, values from the logged-in user
-	cmd.Dir = dir
-	cmd.Env = append(os.Environ(), "GH_PROMPT_DISABLED=1", "GH_NO_UPDATE_NOTIFIER=1", "NO_COLOR=1", "GIT_TERMINAL_PROMPT=0")
-	cmd.Stdin = strings.NewReader(stdin)
-	var stdout, stderr bytes.Buffer
-	cmd.Stdout, cmd.Stderr = &stdout, &stderr
-	err := cmd.Run()
-	return stdout.String(), stderr.String(), err
 }
 
 // FileSide is one side of a changed file.

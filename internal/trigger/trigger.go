@@ -18,6 +18,7 @@ import (
 	"github.com/DavidW475/ade/internal/cron"
 	"github.com/DavidW475/ade/internal/factory"
 	"github.com/DavidW475/ade/internal/project"
+	"github.com/DavidW475/ade/internal/scm"
 	"github.com/DavidW475/ade/internal/store"
 )
 
@@ -42,7 +43,9 @@ type Options struct {
 	Store    *store.Store
 	Projects *project.Service
 	Runs     Runs
-	// GH is the gh binary (default: gh in PATH).
+	// SCM resolves the provider of a project (default: scm.New with GH).
+	SCM *scm.Registry
+	// GH is the gh binary for the default SCM registry (default: gh in PATH).
 	GH     string
 	Logger *slog.Logger
 	// Now and Tick override clock and tick (tests).
@@ -66,8 +69,8 @@ func New(opts Options) *Service {
 	if opts.Logger == nil {
 		opts.Logger = slog.Default()
 	}
-	if opts.GH == "" {
-		opts.GH = "gh"
+	if opts.SCM == nil {
+		opts.SCM = scm.New(scm.Options{GH: opts.GH})
 	}
 	if opts.Now == nil {
 		opts.Now = time.Now
@@ -260,7 +263,7 @@ func (s *Service) report(ctx context.Context, p *project.View) {
 		}
 		if t != nil && t.GitHubIssues != nil && t.GitHubIssues.Comments() && v != nil {
 			if n, err := strconv.Atoi(tr.Key); err == nil {
-				if err := s.comment(ctx, p.RepoPath, n, endComment(v)); err != nil {
+				if err := s.comment(ctx, p, n, endComment(v)); err != nil {
 					s.log.Warn("comment on issue", "project", p.ID, "issue", n, "err", err)
 					continue // again next time
 				}
