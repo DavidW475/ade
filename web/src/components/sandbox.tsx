@@ -6,16 +6,25 @@ import { Badge, Notice } from "./ui";
 /** “Sandbox” switch for new workspaces. */
 export function SandboxToggle({ checked, onChange, info, id }: { checked: boolean; onChange: (v: boolean) => void; info?: SandboxInfo; id: string }) {
   const unavailable = !info?.available;
+  const required = !!info?.required;
   return (
     <div className="sandboxtoggle">
       <label htmlFor={id} title={unavailable ? info?.error ?? "Docker not reachable" : undefined}>
-        <input id={id} type="checkbox" checked={checked && !unavailable} disabled={unavailable} onChange={(e) => onChange(e.target.checked)} />
+        <input
+          id={id}
+          type="checkbox"
+          checked={(checked || required) && !unavailable}
+          disabled={unavailable || required}
+          onChange={(e) => onChange(e.target.checked)}
+        />
         Sandbox (Docker)
       </label>
       <span className="hint">
         {unavailable
-          ? `Not available: ${info?.error ?? "Docker not reachable"}`
-          : checked
+          ? `Not available: ${info?.error ?? "Docker not reachable"}${required ? " – your account may only work in the sandbox, ask an admin." : ""}`
+          : required
+            ? `Required for your account: agent, setup and IDE run isolated in the container. ${networkHint}`
+            : checked
             ? `Agent, setup and IDE run isolated in the container (${[info.image, info.runtime].filter(Boolean).join(", ")}). ${networkHint}`
             : "Without a sandbox the agent runs with your permissions directly in the workspace directory."}
       </span>

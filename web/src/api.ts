@@ -142,6 +142,8 @@ export interface SandboxInfo {
   image: string;
   /** Default for new workspaces (defaults.sandbox). */
   default: boolean;
+  /** The logged-in user may only work in sandbox workspaces (remote.users_without_sandbox off). */
+  required?: boolean;
   /** Network isolation of new containers: internal network, internet only through the egress proxy. */
   network: NetworkMode;
   /** Available egress.presets with their hosts. */

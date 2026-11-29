@@ -160,9 +160,10 @@ Checklist before other people use your ADE (threat model: [threat-model.md](thre
 - [ ] **Accounts:** every person has their own user (`ade user add`, or OIDC with
       `allowed_domains`/`allowed_groups`); `auto_create` only `member` or `viewer`; few admins.
 - [ ] **Sandbox for everything users run.** Without one, an agent, terminal or IDE runs as the
-      daemon user and can read `data_dir` – all credentials. Until #182 enforces it, put users only
-      into projects whose workspaces use the sandbox (`.ade/sandbox.yaml`), and keep host workspaces
-      to admins.
+      daemon user and can read `data_dir` – all credentials. ADE therefore lets users who aren't
+      admins work only in sandbox workspaces; keep `remote.users_without_sandbox` off and make sure
+      Docker or Podman works on the host (`docker info`; the sandbox switch in the dashboard says
+      whether ADE reaches it).
 - [ ] **Credentials per person:** own provider keys and SCM tokens (Account page) or project keys;
       leave `remote.share_host_credentials` off.
 - [ ] **Least privilege in projects:** `viewer` for reading, `developer` for working, `maintainer`

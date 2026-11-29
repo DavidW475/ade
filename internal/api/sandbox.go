@@ -43,6 +43,8 @@ type SandboxInfo struct {
 	Image string `json:"image"`
 	// Default is the default for new workspaces (defaults.sandbox).
 	Default bool `json:"default"`
+	// Required: the logged-in user may only work in sandbox workspaces (#182).
+	Required bool `json:"required,omitempty"`
 	// Network describes the network isolation of new containers ("proxy").
 	Network string `json:"network"`
 	// Presets are the available egress.presets with their hosts.
@@ -55,6 +57,7 @@ func (s *Server) handleSandboxInfo(w http.ResponseWriter, r *http.Request) {
 	info := SandboxInfo{
 		Image: s.opts.Sandbox.Image(), Default: s.opts.Workspaces.SandboxDefault(), Network: NetworkProxy,
 		Presets: sandbox.Presets, DefaultPresets: sandbox.DefaultPresets,
+		Required: !s.mayRunOnHost(r),
 	}
 	v, err := s.opts.Sandbox.Available(r.Context())
 	info.Available, info.DockerVersion = err == nil, v

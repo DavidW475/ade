@@ -90,6 +90,13 @@ func (s *Server) handleStartAgent(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	if req.WorkspaceID != "" {
+		if !s.requireSandboxWorkspace(w, r, req.WorkspaceID) {
+			return
+		}
+	} else if !s.sandboxFor(w, r, &req.Sandbox) {
+		return
+	}
 	if u := PrincipalOf(r).User; u != nil {
 		req.CreatedBy = u.Name
 	}
@@ -194,6 +201,9 @@ func (s *Server) handleSessionInput(w http.ResponseWriter, r *http.Request) {
 	var req InputRequest
 	if err := decodeBody(r, &req); err != nil {
 		s.writeAppError(w, err)
+		return
+	}
+	if !s.requireSandboxSession(w, r, r.PathValue("id")) {
 		return
 	}
 	v, err := s.opts.Agents.Input(r.Context(), r.PathValue("id"), req.Text)
@@ -318,6 +328,9 @@ type ptyControl struct {
 // handlePTYWS connects the browser to the terminal of a session.
 func (s *Server) handlePTYWS(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
+	if !s.requireSandboxSession(w, r, id) {
+		return
+	}
 	t, err := s.opts.Agents.AttachTerminal(r.Context(), id)
 	if err != nil {
 		s.writeAppError(w, err)

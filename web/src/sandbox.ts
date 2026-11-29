@@ -8,7 +8,7 @@ export function useSandboxInfo() {
 
 /** Value of the switch as long as the user has not chosen anything. */
 export function sandboxDefault(info?: SandboxInfo): boolean {
-  return !!info && info.available && info.default;
+  return !!info && info.available && (info.default || !!info.required);
 }
 
 /** Notice about the network isolation of the sandbox (M6). */

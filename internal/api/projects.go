@@ -109,6 +109,9 @@ func (s *Server) handleCreateWorkspace(w http.ResponseWriter, r *http.Request) {
 		s.writeAppError(w, err)
 		return
 	}
+	if !s.sandboxFor(w, r, &opts.Sandbox) {
+		return
+	}
 	ws, err := s.opts.Workspaces.Create(r.Context(), r.PathValue("id"), opts)
 	if err != nil {
 		s.writeAppError(w, err)

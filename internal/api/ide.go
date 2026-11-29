@@ -48,6 +48,9 @@ func (s *Server) handleIDEStatus(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleIDEStart(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
+	if !s.requireSandboxWorkspace(w, r, id) {
+		return
+	}
 	if _, err := s.opts.IDE.Start(r.Context(), id); err != nil {
 		s.writeAppError(w, err)
 		return
@@ -76,6 +79,9 @@ func (s *Server) handleIDETicket(w http.ResponseWriter, r *http.Request) {
 	ws, err := s.opts.Workspaces.Get(r.Context(), id)
 	if err != nil {
 		s.writeAppError(w, err)
+		return
+	}
+	if !s.requireSandbox(w, r, ws.Sandbox) {
 		return
 	}
 	// The IDE session depends on the dashboard session: logout ends it as well.
