@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"html"
 	"io"
 	"net/http"
 	"net/url"
@@ -284,12 +285,128 @@ func (a *azure) MergePR(ctx context.Context, r Repo, ref string, opt MergeOption
 	return a.do(ctx, http.MethodPatch, ar.repoAPI("/pullrequests/"+strconv.Itoa(pr.ID), nil), in, nil)
 }
 
-func (a *azure) ListIssues(context.Context, Repo, IssueQuery) ([]Issue, error) {
-	return nil, apperr.Invalid("issue triggers for Azure DevOps work items are not supported yet (#134)")
+// azureClosedStates are the states of finished work items in the default processes (Basic,
+// Agile, Scrum, CMMI).
+var azureClosedStates = []string{"Closed", "Done", "Removed", "Resolved"}
+
+// wiqlString quotes a value for WIQL.
+func wiqlString(v string) string { return "'" + strings.ReplaceAll(v, "'", "''") + "'" }
+
+func wiqlList(vs []string) string {
+	q := make([]string, len(vs))
+	for i, v := range vs {
+		q[i] = wiqlString(v)
+	}
+	return "(" + strings.Join(q, ", ") + ")"
 }
 
-func (a *azure) Comment(context.Context, Repo, int, string) error {
-	return apperr.Invalid("comments on Azure DevOps work items are not supported yet (#134)")
+// azureWorkItem is a work item in the REST API.
+type azureWorkItem struct {
+	ID     int `json:"id"`
+	Fields struct {
+		Title       string `json:"System.Title"`
+		Description string `json:"System.Description"`
+		ReproSteps  string `json:"Microsoft.VSTS.TCM.ReproSteps"`
+		CreatedBy   struct {
+			UniqueName string `json:"uniqueName"`
+		} `json:"System.CreatedBy"`
+	} `json:"fields"`
+}
+
+func (a *azure) ListIssues(ctx context.Context, r Repo, q IssueQuery) ([]Issue, error) {
+	ar, err := a.repo(r)
+	if err != nil {
+		return nil, err
+	}
+	limit := q.Limit
+	if limit <= 0 || limit > 200 {
+		limit = 100
+	}
+	wiql := "SELECT [System.Id] FROM WorkItems WHERE [System.TeamProject] = @project AND [System.Tags] CONTAINS " + wiqlString(q.Label)
+	if len(q.States) > 0 {
+		wiql += " AND [System.State] IN " + wiqlList(q.States)
+	} else {
+		wiql += " AND [System.State] NOT IN " + wiqlList(azureClosedStates)
+	}
+	if len(q.Types) > 0 {
+		wiql += " AND [System.WorkItemType] IN " + wiqlList(q.Types)
+	}
+	wiql += " ORDER BY [System.Id]"
+	var res struct {
+		WorkItems []struct {
+			ID int `json:"id"`
+		} `json:"workItems"`
+	}
+	if err := a.do(ctx, http.MethodPost, ar.api("wit/wiql", url.Values{"$top": {strconv.Itoa(limit)}}), map[string]string{"query": wiql}, &res); err != nil {
+		return nil, err
+	}
+	if len(res.WorkItems) == 0 {
+		return nil, nil
+	}
+	ids := make([]string, 0, len(res.WorkItems))
+	for i, w := range res.WorkItems {
+		if i == limit {
+			break
+		}
+		ids = append(ids, strconv.Itoa(w.ID))
+	}
+	var items struct {
+		Value []azureWorkItem `json:"value"`
+	}
+	fields := "System.Id,System.Title,System.Description,System.CreatedBy,Microsoft.VSTS.TCM.ReproSteps"
+	// Fields that a work item type doesn't have are left out instead of failing the request.
+	if err := a.do(ctx, http.MethodGet, ar.api("wit/workitems", url.Values{"ids": {strings.Join(ids, ",")}, "fields": {fields}, "errorPolicy": {"omit"}}), nil, &items); err != nil {
+		return nil, err
+	}
+	issues := make([]Issue, 0, len(items.Value))
+	for _, w := range items.Value {
+		if w.ID == 0 {
+			continue // omitted (deleted in the meantime)
+		}
+		body := w.Fields.Description
+		if strings.TrimSpace(body) == "" {
+			body = w.Fields.ReproSteps
+		}
+		issues = append(issues, Issue{
+			Number: w.ID, Title: w.Fields.Title, Body: htmlToText(body), Author: w.Fields.CreatedBy.UniqueName,
+			URL: ar.Base + "/" + url.PathEscape(ar.Project) + "/_workitems/edit/" + strconv.Itoa(w.ID),
+		})
+	}
+	return issues, nil
+}
+
+func (a *azure) Comment(ctx context.Context, r Repo, number int, body string) error {
+	ar, err := a.repo(r)
+	if err != nil {
+		return err
+	}
+	u := ar.api("wit/workItems/"+strconv.Itoa(number)+"/comments", nil)
+	u = strings.Replace(u, "api-version="+azureAPIVersion, "api-version="+azureAPIVersion+"-preview.4", 1)
+	return a.do(ctx, http.MethodPost, u, map[string]string{"text": textToHTML(body)}, nil)
+}
+
+var (
+	htmlBreakRE = regexp.MustCompile(`(?i)<br\s*/?>|</(p|div|li|h[1-6]|tr|pre)>`)
+	htmlItemRE  = regexp.MustCompile(`(?i)<li[^>]*>`)
+	htmlTagRE   = regexp.MustCompile(`<[^>]*>`)
+	blankRE     = regexp.MustCompile(`\n[ \t]*\n(\s*\n)+`)
+)
+
+// htmlToText turns the HTML of a work item field into plain text for the task.
+func htmlToText(s string) string {
+	s = strings.ReplaceAll(s, "\r\n", "\n")
+	s = htmlBreakRE.ReplaceAllString(s, "\n")
+	s = htmlItemRE.ReplaceAllString(s, "- ")
+	s = htmlTagRE.ReplaceAllString(s, "")
+	s = html.UnescapeString(s)
+	s = strings.ReplaceAll(s, "\u00a0", " ")
+	s = blankRE.ReplaceAllString(s, "\n\n")
+	return strings.TrimSpace(s)
+}
+
+// textToHTML turns a plain text comment into HTML (work item comments are HTML).
+func textToHTML(s string) string {
+	return strings.ReplaceAll(html.EscapeString(s), "\n", "<br>")
 }
 
 // repo parses the repository from the remote URL.

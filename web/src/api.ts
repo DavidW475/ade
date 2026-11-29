@@ -575,7 +575,7 @@ export interface TriggerView {
   inputs?: Record<string, string>;
   sandbox?: boolean;
   allow_unbudgeted?: boolean;
-  github_issues?: { label: string; authors?: string[]; interval_ns?: number; comment?: boolean };
+  github_issues?: { label: string; authors?: string[]; states?: string[]; types?: string[]; interval_ns?: number; comment?: boolean };
   schedule?: { cron: string; catch_up?: boolean };
   kind: "github_issues" | "schedule";
   state: { paused: boolean; last_check?: string; last_fire?: string; last_error?: string };

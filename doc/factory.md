@@ -232,9 +232,11 @@ triggers:
     inputs: { area: backend }      # fixed inputs (with issues, task comes from the issue)
     sandbox: true                  # default: true
     allow_unbudgeted: false        # default: the factory needs budget.max_cost_usd
-    github_issues:
-      label: "ade:feature"
-      authors: [octocat]           # optional: only issues of these users
+    issues:                        # GitHub issues or Azure DevOps work items (alias: github_issues)
+      label: "ade:feature"         # GitHub label / Azure DevOps tag
+      authors: [octocat]           # optional: only issues of these users (Azure DevOps: e-mail)
+      # states: [New, Active]      # Azure DevOps only (default: all except Closed/Done/Removed/Resolved)
+      # types: [User Story, Bug]   # Azure DevOps only (default: all types)
       interval: 5m                 # polling interval (1m–24h)
       comment: true                # comment at start and end
   - name: nightly
@@ -245,10 +247,13 @@ triggers:
       catch_up: true               # catch up on a missed date after a pause (only the last one)
 ```
 
-- **GitHub issues:** the daemon polls `gh issue list --label …` in the main repository at the
-  interval (no webhook: ADE is not reachable from outside). Every open issue starts at most one
-  run, also across restarts; title, URL and text become the task (`task`). ADE comments on the
-  start and the end (link to the PR or error), the PR description starts with `Closes #<nr>`.
+- **Issues:** the daemon polls the project's SCM provider at the interval (no webhook: ADE is not
+  reachable from outside) – on GitHub `gh issue list --label …`, on Azure DevOps a WIQL query for
+  work items of the project with the tag. Every open issue starts at most one run, also across
+  restarts; title, URL and text become the task (`task`; HTML of work items as plain text, bugs
+  without a description use the repro steps). ADE comments on the start and the end (link to the
+  PR or error), the PR description starts with `Closes #<nr>` (GitHub) or `Fixes #<id>` and links
+  the work item (Azure DevOps).
   ADE starts at most five runs per poll; a failed start (e.g. factory without a budget) is retried
   at the next poll and shown in the dashboard.
 - **Schedule:** a new trigger counts from when it is first seen (nothing is caught up). If the

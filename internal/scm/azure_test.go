@@ -50,6 +50,8 @@ type fakeAzure struct {
 	evals []string
 	calls []string
 	last  map[string]any
+	// wiql and comment are the last WIQL query and work item comment.
+	wiql, comment string
 }
 
 const testPAT = "s3cr3t-pat"
@@ -147,6 +149,25 @@ func (f *fakeAzure) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			v = append(v, map[string]string{"status": s})
 		}
 		_ = json.NewEncoder(w).Encode(map[string]any{"value": v})
+	case r.Method == http.MethodPost && path == "/org/proj/_apis/wit/wiql":
+		f.wiql, _ = f.last["query"].(string)
+		_ = json.NewEncoder(w).Encode(map[string]any{"workItems": []map[string]int{{"id": 5}, {"id": 8}}})
+	case r.Method == http.MethodGet && path == "/org/proj/_apis/wit/workitems":
+		if r.URL.Query().Get("ids") != "5,8" || r.URL.Query().Get("errorPolicy") != "omit" {
+			http.Error(w, "bad ids", http.StatusBadRequest)
+			return
+		}
+		_, _ = io.WriteString(w, `{"value":[
+			{"id":5,"fields":{"System.Title":"Login page","System.Description":"<div>Build a <b>login</b> page.</div><ul><li>email</li><li>passkey &amp; more</li></ul>","System.CreatedBy":{"displayName":"Alice","uniqueName":"alice@example.com"}}},
+			null,
+			{"id":8,"fields":{"System.Title":"Crash","Microsoft.VSTS.TCM.ReproSteps":"Open<br>Click","System.CreatedBy":{"uniqueName":"bob@example.com"}}}]}`)
+	case r.Method == http.MethodPost && path == "/org/proj/_apis/wit/workItems/5/comments":
+		if r.URL.Query().Get("api-version") != "7.1-preview.4" {
+			http.Error(w, "bad version", http.StatusBadRequest)
+			return
+		}
+		f.comment, _ = f.last["text"].(string)
+		_, _ = io.WriteString(w, `{"id":1}`)
 	case path == "/org/proj/_apis/git/repositories/forbidden/pullrequests":
 		w.WriteHeader(http.StatusForbidden)
 		_ = json.NewEncoder(w).Encode(map[string]string{"message": "TF401027: You need the Git 'PullRequestContribute' permission. Token " + testPAT})
@@ -253,12 +274,52 @@ func TestAzureErrors(t *testing.T) {
 	if _, err := p.CreatePR(ctx, Repo{URL: "https://github.com/o/r"}, PRSpec{}); !errors.Is(err, apperr.ErrInvalid) {
 		t.Errorf("not an Azure URL: %v", err)
 	}
-	if _, err := p.ListIssues(ctx, azureRepoRef, IssueQuery{}); !errors.Is(err, apperr.ErrInvalid) {
-		t.Errorf("ListIssues: %v", err)
-	}
 
 	none, _ := New(Options{}).Provider(Azure)
 	if _, err := none.GetPR(ctx, azureRepoRef, "1"); !errors.Is(err, apperr.ErrInvalid) || !strings.Contains(err.Error(), "scm.azure.token") {
 		t.Errorf("without token: %v", err)
+	}
+}
+
+func TestAzureWorkItems(t *testing.T) {
+	ctx := context.Background()
+	f, p := newFakeAzure(t)
+
+	is, err := p.ListIssues(ctx, azureRepoRef, IssueQuery{Label: "ade:feature's"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(f.wiql, "[System.Tags] CONTAINS 'ade:feature''s'") ||
+		!strings.Contains(f.wiql, "[System.State] NOT IN ('Closed', 'Done', 'Removed', 'Resolved')") ||
+		!strings.Contains(f.wiql, "[System.TeamProject] = @project") || strings.Contains(f.wiql, "WorkItemType") {
+		t.Errorf("WIQL %q", f.wiql)
+	}
+	want := []Issue{
+		{Number: 5, Title: "Login page", Body: "Build a login page.\n- email\n- passkey & more", URL: "https://dev.azure.com/org/proj/_workitems/edit/5", Author: "alice@example.com"},
+		{Number: 8, Title: "Crash", Body: "Open\nClick", URL: "https://dev.azure.com/org/proj/_workitems/edit/8", Author: "bob@example.com"},
+	}
+	if len(is) != 2 || is[0] != want[0] || is[1] != want[1] {
+		t.Errorf("ListIssues = %+v", is)
+	}
+
+	if _, err := p.ListIssues(ctx, azureRepoRef, IssueQuery{Label: "x", States: []string{"New", "Active"}, Types: []string{"User Story", "Bug"}}); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(f.wiql, "[System.State] IN ('New', 'Active')") || !strings.Contains(f.wiql, "[System.WorkItemType] IN ('User Story', 'Bug')") {
+		t.Errorf("WIQL with states and types %q", f.wiql)
+	}
+
+	if err := p.Comment(ctx, azureRepoRef, 5, "ADE: run `a1` <started>\nline 2"); err != nil {
+		t.Fatal(err)
+	}
+	if f.comment != "ADE: run `a1` &lt;started&gt;<br>line 2" {
+		t.Errorf("comment %q", f.comment)
+	}
+}
+
+func TestGitHubRejectsWorkItemFilters(t *testing.T) {
+	p, _ := New(Options{GH: "gh"}).Provider(GitHub)
+	if _, err := p.ListIssues(context.Background(), Repo{}, IssueQuery{Label: "x", States: []string{"New"}}); !errors.Is(err, apperr.ErrInvalid) {
+		t.Errorf("states on GitHub: %v", err)
 	}
 }

@@ -8,6 +8,10 @@ section of each version as release notes.
 
 ### Added
 
+- **Azure DevOps work items as triggers** (M13, #134): `triggers[].issues` (new name of
+  `github_issues`, which keeps working) polls the project's provider. On Azure DevOps it starts a
+  run per work item with the tag, optionally filtered by `states`, `types` and `authors`
+  (e-mail), comments on the work item at start and end and links it to the PR.
 - **Azure DevOps** (M13, #133): projects whose `origin` is an Azure DevOps repository get pull
   requests from "Create PR" and from factory runs over the REST API, with the token from
   `scm.azure.token` in `config.yaml` (never in a workspace or container). Issues a run closes are

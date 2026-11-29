@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"io"
 	"log/slog"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -19,6 +21,7 @@ import (
 	"github.com/DavidW475/ade/internal/approval"
 	"github.com/DavidW475/ade/internal/factory"
 	"github.com/DavidW475/ade/internal/project"
+	"github.com/DavidW475/ade/internal/scm"
 	"github.com/DavidW475/ade/internal/store"
 	"github.com/DavidW475/ade/internal/workspace"
 )
@@ -421,5 +424,83 @@ done`}}
 	svc.Check(e.ctx)
 	if c := e.gh.read("comments.log"); !strings.Contains(c, "#5: ADE: run") || !strings.Contains(c, "pull/42") {
 		t.Fatalf("Kommentare %q", c)
+	}
+}
+
+// redirect sends every request to the test server.
+type redirect struct{ host string }
+
+func (r redirect) RoundTrip(req *http.Request) (*http.Response, error) {
+	req = req.Clone(req.Context())
+	req.URL.Scheme, req.URL.Host = "http", r.host
+	return http.DefaultTransport.RoundTrip(req)
+}
+
+func TestAzureWorkItemTrigger(t *testing.T) {
+	e := setup(t, `triggers:
+  - name: items
+    factory: feature
+    issues: { label: "ade:feature", authors: [alice@example.com], types: [User Story] }
+`)
+	gitRun(t, e.p.RepoPath, "remote", "add", "origin", "https://dev.azure.com/org/proj/_git/repo")
+	var mu sync.Mutex
+	var wiql string
+	comments := map[string]string{}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		defer mu.Unlock()
+		var in map[string]string
+		_ = json.NewDecoder(r.Body).Decode(&in)
+		w.Header().Set("Content-Type", "application/json")
+		switch {
+		case strings.HasSuffix(r.URL.Path, "/_apis/wit/wiql"):
+			wiql = in["query"]
+			_, _ = io.WriteString(w, `{"workItems":[{"id":12},{"id":13}]}`)
+		case strings.HasSuffix(r.URL.Path, "/_apis/wit/workitems"):
+			_, _ = io.WriteString(w, `{"value":[
+				{"id":12,"fields":{"System.Title":"Export","System.Description":"<p>Please export</p>","System.CreatedBy":{"uniqueName":"Alice@example.com"}}},
+				{"id":13,"fields":{"System.Title":"Foreign","System.CreatedBy":{"uniqueName":"mallory@example.com"}}}]}`)
+		case strings.HasSuffix(r.URL.Path, "/comments"):
+			comments[r.URL.Path] += in["text"]
+			_, _ = io.WriteString(w, `{}`)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+	e.svc = New(Options{Store: e.st, Projects: e.ps, Runs: e.runs, Now: func() time.Time { return e.now },
+		SCM: scm.New(scm.Options{AzureToken: func() (string, error) { return "pat", nil },
+			HTTPClient: &http.Client{Transport: redirect{strings.TrimPrefix(srv.URL, "http://")}}}),
+		Logger: slog.New(slog.NewTextHandler(io.Discard, nil))})
+
+	e.svc.Check(e.ctx)
+	if len(e.runs.reqs) != 1 {
+		t.Fatalf("runs %+v", e.runs.reqs)
+	}
+	r := e.runs.reqs[0]
+	if r.Closes != 12 || !strings.HasPrefix(r.Task, "Azure DevOps work item #12: Export\nhttps://dev.azure.com/org/proj/_workitems/edit/12") ||
+		!strings.Contains(r.Task, "Please export") || r.TriggerRef != "https://dev.azure.com/org/proj/_workitems/edit/12" {
+		t.Fatalf("start %+v", r)
+	}
+	mu.Lock()
+	if !strings.Contains(wiql, "[System.WorkItemType] IN ('User Story')") ||
+		!strings.Contains(comments["/org/proj/_apis/wit/workItems/12/comments"], "ADE: run `run1`") ||
+		comments["/org/proj/_apis/wit/workItems/13/comments"] != "" {
+		t.Fatalf("wiql %q, comments %v", wiql, comments)
+	}
+	mu.Unlock()
+
+	// One run per work item; the end is reported once.
+	e.now = e.now.Add(10 * time.Minute)
+	e.runs.set("run1", store.RunDone)
+	e.svc.Check(e.ctx)
+	e.svc.Check(e.ctx)
+	if len(e.runs.reqs) != 1 {
+		t.Fatalf("started twice: %+v", e.runs.reqs)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if c := comments["/org/proj/_apis/wit/workItems/12/comments"]; strings.Count(c, "pull/1") != 1 {
+		t.Fatalf("end comment %q", c)
 	}
 }

@@ -213,6 +213,29 @@ func TestApprovalsConfig(t *testing.T) {
 	}
 }
 
+func TestIssuesTriggerAlias(t *testing.T) {
+	cfg, err := ParseConfig(context.Background(), []byte(`triggers:
+  - name: items
+    factory: feature
+    issues:
+      label: ade:feature
+      authors: [alice@example.com, octo-cat]
+      states: [New, Active]
+      types: [User Story, Bug]
+`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	tr := cfg.Triggers[0]
+	if tr.Issues != nil || tr.GitHubIssues == nil || tr.Kind() != "github_issues" {
+		t.Fatalf("alias not moved: %+v", tr)
+	}
+	g := tr.GitHubIssues
+	if g.Label != "ade:feature" || len(g.Authors) != 2 || len(g.States) != 2 || g.Types[0] != "User Story" {
+		t.Fatalf("issues %+v", g)
+	}
+}
+
 func TestTriggersConfig(t *testing.T) {
 	ctx := context.Background()
 	cfg, err := ParseConfig(ctx, []byte(`triggers:
@@ -244,6 +267,8 @@ func TestTriggersConfig(t *testing.T) {
 		"triggers:\n  - { name: a, factory: f, github_issues: { label: x }, inputs: { task: y } }\n":                                        "from the issue",
 		"triggers:\n  - { name: a, factory: f, github_issues: { label: x, authors: ['a b'] } }\n":                                           "GitHub name",
 		"triggers:\n  - { name: a, factory: f, schedule: { cron: '@daily' } }\n  - { name: a, factory: g, schedule: { cron: '@daily' } }\n": "already exists",
+		"triggers:\n  - { name: a, factory: f, issues: { label: x }, github_issues: { label: x } }\n":                                       "not both",
+		"triggers:\n  - { name: a, factory: f, issues: { label: x, states: [\"a\\nb\"] } }\n":                                               "not a valid state",
 	} {
 		if _, err := ParseConfig(ctx, []byte(bad)); err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("%q: %v, want %q", bad, err, want)

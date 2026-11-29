@@ -135,6 +135,9 @@ type ghIssue struct {
 }
 
 func (g *gitHub) ListIssues(ctx context.Context, r Repo, q IssueQuery) ([]Issue, error) {
+	if len(q.States) > 0 || len(q.Types) > 0 {
+		return nil, apperr.Invalid("states and types only exist for Azure DevOps work items")
+	}
 	limit := q.Limit
 	if limit <= 0 {
 		limit = 100

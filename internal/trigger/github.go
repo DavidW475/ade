@@ -24,7 +24,7 @@ func (s *Service) pollIssues(ctx context.Context, p *project.View, t *project.Tr
 	if err != nil {
 		return err
 	}
-	issues, err := prov.ListIssues(ctx, repo, scm.IssueQuery{Label: g.Label, Limit: 100})
+	issues, err := prov.ListIssues(ctx, repo, scm.IssueQuery{Label: g.Label, Limit: 100, States: g.States, Types: g.Types})
 	if err != nil {
 		return err
 	}
@@ -43,7 +43,7 @@ func (s *Service) pollIssues(ctx context.Context, p *project.View, t *project.Tr
 			continue
 		}
 		v, err := s.startRun(ctx, p, t, key, factory.StartRequest{
-			Task: issueTask(is), TriggerRef: is.URL, Closes: is.Number,
+			Task: issueTask(prov.Kind(), is), TriggerRef: is.URL, Closes: is.Number,
 		})
 		if err != nil {
 			errs = append(errs, fmt.Sprintf("issue #%d: %v", is.Number, err))
@@ -65,14 +65,18 @@ func (s *Service) pollIssues(ctx context.Context, p *project.View, t *project.Tr
 	return nil
 }
 
-// issueTask turns an issue into the run's task. The text comes from GitHub and is untrusted
-// input: it is clearly separated as a description, not as an instruction to ADE.
-func issueTask(is scm.Issue) string {
+// issueTask turns an issue into the run's task. The text comes from the provider and is
+// untrusted input: it is clearly separated as a description, not as an instruction to ADE.
+func issueTask(kind scm.Kind, is scm.Issue) string {
 	body := strings.TrimSpace(trimTo(is.Body, maxIssueText))
 	if body == "" {
 		body = "(no description)"
 	}
-	return fmt.Sprintf("GitHub issue #%d: %s\n%s\n\n%s", is.Number, strings.TrimSpace(is.Title), is.URL, body)
+	what := "GitHub issue"
+	if kind == scm.Azure {
+		what = "Azure DevOps work item"
+	}
+	return fmt.Sprintf("%s #%d: %s\n%s\n\n%s", what, is.Number, strings.TrimSpace(is.Title), is.URL, body)
 }
 
 // provider returns the SCM provider of the project.
