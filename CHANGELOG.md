@@ -6,6 +6,12 @@ section of each version as release notes.
 
 ## [Unreleased]
 
+### Fixed
+
+- **Follow-up instruction shown after the agent's answer**: a fast agent could answer before
+  the timeline showed the instruction it answered. ADE now records the instruction first (and an
+  error if it can't be delivered).
+
 ## [0.4.0] – 2026-11-29
 
 ### Added
