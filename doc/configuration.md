@@ -84,6 +84,8 @@ allows anything.
 | `approvals.local.deny` | list of rules | – | Tool calls that are always denied without sandbox. |
 | `budget.session_usd` | number | `0` (none) | Cost limit per agent session in USD; can be overridden at start. |
 | `budget.monthly_usd` | number | `0` (none) | Cost limit for all sessions of the project per calendar month (UTC). |
+| `scm.provider` | string | from the remote URL | SCM provider of the repository: `github` or `azure`. Only needed if the remote's host doesn't reveal it (`github.com`/other hosts → GitHub, `dev.azure.com`, `*.visualstudio.com` → Azure DevOps). |
+| `scm.host` | string | provider default | Host of GitHub Enterprise or Azure DevOps Server, e.g. `tfs.example.com`. |
 | `triggers[].name` | string | – | Unique name of the trigger (lowercase letters, digits, `-`, `_`). |
 | `triggers[].factory` | string | – | Factory the trigger starts. |
 | `triggers[].inputs` | map | – | Fixed inputs of the run. With `github_issues`, `task` comes from the issue. |
