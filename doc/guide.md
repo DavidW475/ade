@@ -192,6 +192,11 @@ ade node list                          # state, online, CPUs, container runtime,
 ade node drain gpu-box                 # no new work;  ade node revoke gpu-box: lock it out
 ```
 
+The same works on the **Nodes** page (top bar, admins): **Add a node** shows the command for the
+new machine, the list shows every node online or offline with its labels, CPUs, memory, free
+disk, container runtime, agent CLIs and load, with warnings (little disk space, no container
+runtime, certificate about to expire), and **drain** / **revoke**.
+
 The node only connects outwards (no open port), checks the hub against the key in the token and
 authenticates with a client certificate from the hub. `node.labels` and `node.max_sessions` in
 the node's `config.yaml` are reported to the hub.
