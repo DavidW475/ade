@@ -16,7 +16,13 @@ import (
 type Config struct {
 	Sandbox *RuleSet `yaml:"sandbox" json:"sandbox,omitempty"`
 	Local   *RuleSet `yaml:"local" json:"local,omitempty"`
+	// RequireOtherUser is the four-eyes rule for factory gates (#169): the user who started a
+	// run can't approve its gates; admins can override it with a confirmation.
+	RequireOtherUser bool `yaml:"require_other_user" json:"require_other_user,omitempty"`
 }
+
+// FourEyes reports whether the project requires another user to approve gates.
+func (c *Config) FourEyes() bool { return c != nil && c.RequireOtherUser }
 
 // RuleSet are rules for one environment. Entries: "Tool" or "Tool(pattern)", e.g.
 // "*" (any tool), "Bash(go test *)" (command that starts like this; a trailing " *" also

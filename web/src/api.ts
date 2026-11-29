@@ -256,6 +256,9 @@ export interface GateApprovalDetail {
   max_passes?: number;
   cost_usd?: number;
   budget_usd?: number;
+  /** User who started the run; with require_other_user they can't approve (four-eyes rule). */
+  started_by?: string;
+  require_other_user?: boolean;
 }
 
 export interface ToolApprovalDetail {
@@ -991,8 +994,8 @@ export const api = {
     const qs = q.toString();
     return request<Approval[]>("GET", `/api/approvals${qs ? `?${qs}` : ""}`);
   },
-  decideApproval: (id: string, decision: ApprovalDecision, reason?: string) =>
-    request<Approval>("POST", `/api/approvals/${encodeURIComponent(id)}`, { decision, reason }),
+  decideApproval: (id: string, decision: ApprovalDecision, reason?: string, override?: boolean) =>
+    request<Approval>("POST", `/api/approvals/${encodeURIComponent(id)}`, { decision, reason, override: override || undefined }),
   addEgressGrant: (workspaceId: string, rule: string, scope: "workspace" | "project") =>
     request<EgressGrant>("POST", `/api/workspaces/${encodeURIComponent(workspaceId)}/egress/grants`, { rule, scope }),
   deleteEgressGrant: (id: number) => request<void>("DELETE", `/api/egress-grants/${id}`),

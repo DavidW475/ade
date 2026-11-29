@@ -1,7 +1,8 @@
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router";
 import {
+  accounts,
   api,
   type Approval,
   type ApprovalDecision,
@@ -189,14 +190,18 @@ export function ApprovalCard({ a, showContext = true }: { a: Approval; showConte
   const qc = useQueryClient();
   const [reason, setReason] = useState("");
   const decide = useMutation({
-    mutationFn: (d: ApprovalDecision) => api.decideApproval(a.id, d, reason || undefined),
+    mutationFn: (d: ApprovalDecision | "override") =>
+      d === "override" ? api.decideApproval(a.id, "allow", reason || undefined, true) : api.decideApproval(a.id, d, reason || undefined),
     onSettled: () => void qc.invalidateQueries({ queryKey: ["approvals"] }),
   });
+  const me = useQuery({ queryKey: ["me"], queryFn: accounts.me, staleTime: 60_000 });
   const pending = a.status === "pending";
   const tool = a.kind === "tool" ? (a.detail as ToolApprovalDetail) : undefined;
   const egress = a.kind === "egress" ? (a.detail as EgressApprovalDetail) : undefined;
   const budget = a.kind === "budget" ? (a.detail as BudgetApprovalDetail) : undefined;
   const gate = a.kind === "gate" ? (a.detail as GateApprovalDetail) : undefined;
+  // Four-eyes rule (#169): the run's starter can't approve its gates.
+  const ownGate = !!gate?.require_other_user && !!gate.started_by && gate.started_by === me.data?.user?.name;
   // Gate with on_deny: denying sends the run back with the reason.
   const back = gate?.on_deny;
   const kindLabel = egress ? "Network" : budget ? "Budget" : gate ? "Factory" : (tool?.tool ?? "Tool");
@@ -250,6 +255,11 @@ export function ApprovalCard({ a, showContext = true }: { a: Approval; showConte
         </p>
       )}
       {gate && <GateFacts gate={gate} workspaceId={a.workspace_id} />}
+      {gate?.require_other_user && gate.started_by && pending && (
+        <p className="hint">
+          Four-eyes rule: someone other than {ownGate ? "you" : gate.started_by} (who started the run) must approve this gate.
+        </p>
+      )}
       {gate?.auto_merge && <AutoMergeNote decision={gate.auto_merge} />}
       {gate?.sensitive?.length ? <SensitiveNotice paths={gate.sensitive} /> : null}
       {gate?.unattended && (
@@ -294,7 +304,22 @@ export function ApprovalCard({ a, showContext = true }: { a: Approval; showConte
               onChange={(e) => setReason(e.target.value)}
               aria-label="Reason"
             />
-            {tool || budget || gate ? (
+            {ownGate ? (
+              <>
+                <button type="button" className="primary" disabled title="The project requires someone else to approve the gates of your runs">
+                  Approve
+                </button>
+                {me.data?.admin && (
+                  <button
+                    type="button"
+                    disabled={decide.isPending}
+                    onClick={() => window.confirm("You started this run. Approve its gate anyway? This is logged.") && decide.mutate("override")}
+                  >
+                    Approve anyway
+                  </button>
+                )}
+              </>
+            ) : tool || budget || gate ? (
               <button type="button" className="primary" disabled={decide.isPending} onClick={() => decide.mutate("allow")}>
                 {budget ? "Raise budget" : gate ? "Approve" : "Allow"}
               </button>
