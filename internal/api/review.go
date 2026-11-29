@@ -79,6 +79,9 @@ func (s *Server) handlePullRequest(w http.ResponseWriter, r *http.Request) {
 		s.writeAppError(w, err)
 		return
 	}
+	if u := PrincipalOf(r).User; u != nil {
+		req.User = u.Name
+	}
 	ws, err := s.opts.Workspaces.PullRequest(r.Context(), r.PathValue("id"), req)
 	if err != nil {
 		s.writeAppError(w, err)

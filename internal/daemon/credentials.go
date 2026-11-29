@@ -2,6 +2,7 @@ package daemon
 
 import (
 	"context"
+	"fmt"
 	"log/slog"
 	"maps"
 	"slices"
@@ -9,12 +10,15 @@ import (
 
 	"github.com/DavidW475/ade/internal/agent"
 	"github.com/DavidW475/ade/internal/agent/adapter"
+	"github.com/DavidW475/ade/internal/apperr"
 	"github.com/DavidW475/ade/internal/config"
 	"github.com/DavidW475/ade/internal/credential"
 	"github.com/DavidW475/ade/internal/provider"
 	"github.com/DavidW475/ade/internal/proxy"
 	"github.com/DavidW475/ade/internal/sandbox"
+	"github.com/DavidW475/ade/internal/scm"
 	"github.com/DavidW475/ade/internal/store"
+	"github.com/DavidW475/ade/internal/workspace"
 )
 
 // providerCreds resolves the provider credential of a session (M15, #142, ADR-038): the
@@ -196,4 +200,39 @@ func (p *providerCreds) sandboxSecrets() func(context.Context, string) map[strin
 		}
 		return out
 	}
+}
+
+// scmAuth resolves the SCM token for deliveries (#142): the acting user's, else the project's.
+// Without one the host's login applies for the owner, the daemon and triggers, for reads, and
+// for users with remote.share_host_credentials; a user's push, pull request or merge fails
+// instead, so it never happens under somebody else's name.
+func (p *providerCreds) scmAuth() workspace.SCMAuth {
+	return func(ctx context.Context, projectID, user string, kind scm.Kind, write bool) (string, error) {
+		if p.svc != nil {
+			userID := ""
+			if user != "" {
+				if u, err := p.st.FindUser(ctx, user); err == nil {
+					userID = u.ID
+				}
+			}
+			v, _, err := p.svc.Resolve(ctx, projectID, userID, scm.CredentialName(kind))
+			if err != nil {
+				return "", fmt.Errorf("read the %s token: %w", kind, err)
+			}
+			if v != "" {
+				return v, nil
+			}
+		}
+		if user == "" || !write || (p.cfg.Remote != nil && p.cfg.Remote.ShareHostCredentials) {
+			return "", nil
+		}
+		return "", apperr.Invalid("no %s token for %s – set one on the Account page under Credentials, or ask a maintainer to set one for the project", scmLabel(kind), user)
+	}
+}
+
+func scmLabel(k scm.Kind) string {
+	if k == scm.Azure {
+		return "Azure DevOps"
+	}
+	return "GitHub"
 }

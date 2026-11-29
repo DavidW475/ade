@@ -7,6 +7,8 @@ import { Notice } from "./ui";
 const labels: Record<string, string> = {
   anthropic: "Anthropic (API key or claude setup-token)",
   openai: "OpenAI (API key)",
+  github: "GitHub (token for push, pull requests, merges)",
+  azure: "Azure DevOps (personal access token)",
 };
 
 /**

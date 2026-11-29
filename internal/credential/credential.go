@@ -34,8 +34,9 @@ import (
 const KeyFile = "credentials.key"
 
 // Names are the credentials that can be stored: providers whose keys the egress proxy
-// injects (or that go into a local agent's environment).
-var Names = []string{"anthropic", "openai"}
+// injects (or that go into a local agent's environment), and SCM tokens for push, pull
+// requests and merges (github, azure; scm.CredentialName).
+var Names = []string{"anthropic", "openai", "github", "azure"}
 
 // maxValue limits a credential's length.
 const maxValue = 16 << 10

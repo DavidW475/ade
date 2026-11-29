@@ -32,11 +32,12 @@ func (m *Manager) RefreshPR(ctx context.Context, id string) (*store.Workspace, e
 	if err != nil {
 		return nil, err
 	}
-	prov, repo, err := m.provider(ctx, p.ID, p.RepoPath)
+	// Reading uses the token of whoever created the workspace, else the host's login.
+	prov, repo, sctx, _, err := m.provider(ctx, p.ID, p.RepoPath, w.CreatedBy, false)
 	if err != nil {
 		return nil, err
 	}
-	pr, err := prov.GetPR(ctx, repo, w.PRURL)
+	pr, err := prov.GetPR(sctx, repo, w.PRURL)
 	if err != nil {
 		return nil, err
 	}
@@ -72,8 +73,8 @@ func (m *Manager) RefreshPR(ctx context.Context, id string) (*store.Workspace, e
 }
 
 // MergePR merges the workspace's pull request at the provider (branch protection and required
-// reviews there apply; ADE never merges as an admin).
-func (m *Manager) MergePR(ctx context.Context, id, strategy string) error {
+// reviews there apply; ADE never merges as an admin) with the SCM token of user (#142).
+func (m *Manager) MergePR(ctx context.Context, id, strategy, user string) error {
 	w, err := m.store.GetWorkspace(ctx, id)
 	if err != nil {
 		return err
@@ -85,11 +86,11 @@ func (m *Manager) MergePR(ctx context.Context, id, strategy string) error {
 	if err != nil {
 		return err
 	}
-	prov, repo, err := m.provider(ctx, p.ID, p.RepoPath)
+	prov, repo, sctx, _, err := m.provider(ctx, p.ID, p.RepoPath, user, true)
 	if err != nil {
 		return err
 	}
-	if err := prov.MergePR(ctx, repo, w.PRURL, scm.MergeOptions{Strategy: strategy}); err != nil {
+	if err := prov.MergePR(sctx, repo, w.PRURL, scm.MergeOptions{Strategy: strategy}); err != nil {
 		return err
 	}
 	m.log.Info("pull request merged", "id", id, "url", w.PRURL, "strategy", strategy)

@@ -1623,7 +1623,7 @@ func (r *Runner) deliver(ctx context.Context, run *store.Run, st store.RunStep) 
 	}
 	pctx, cancel := context.WithTimeout(ctx, workspace.PushTimeout+time.Minute)
 	defer cancel()
-	w, err := r.opts.Workspaces.PullRequest(pctx, run.WorkspaceID, workspace.PRRequest{Title: d.Title, Body: r.prBody(run, checksTable(checks)+d.Body), Closes: run.Closes})
+	w, err := r.opts.Workspaces.PullRequest(pctx, run.WorkspaceID, workspace.PRRequest{Title: d.Title, Body: r.prBody(run, checksTable(checks)+d.Body), Closes: run.Closes, User: run.CreatedBy})
 	if err != nil {
 		return fmt.Errorf("pull request: %w", err)
 	}

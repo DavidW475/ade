@@ -8,6 +8,19 @@ section of each version as release notes.
 
 ### Added
 
+- **Pushes and pull requests with your own SCM token** (#142, ADR-042): set a GitHub token or an
+  Azure DevOps PAT on the Account page (or a maintainer sets one for the project). Pull requests
+  you create, and those of runs you start including auto-merges, are pushed, opened and merged
+  with that token.
+
+### Changed
+
+- With user accounts, a user's push, pull request or merge no longer uses the host's `gh` login
+  or git credentials when the user has no token; set one, or `remote.share_host_credentials: true`
+  to keep the old behaviour. The machine's owner and triggers are unchanged.
+
+### Added
+
 - **Budgets and costs per user** (#142, ADR-041): admins set a daily and a monthly budget per user
   over all projects (Users page or `ade user budget --daily <usd> --monthly <usd> <name>`). When
   one is exceeded the user's session pauses until an admin raises it. The Account page shows your

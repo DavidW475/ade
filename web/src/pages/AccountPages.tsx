@@ -160,7 +160,7 @@ export function AccountPage() {
       <Tokens />
       <CredentialsPanel
         owner={{ kind: "me" }}
-        hint="Your own provider keys: your agents and runs use them (in the sandbox the egress proxy inserts them, the agent never sees them). Without one the project's key applies."
+        hint="Your own provider keys: your agents and runs use them (in the sandbox the egress proxy inserts them, the agent never sees them). Your GitHub or Azure DevOps token pushes, opens and merges the pull requests you and your runs deliver. Without one the project's applies."
       />
       <div className="sectionhead">
         <h2>Sessions</h2>

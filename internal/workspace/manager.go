@@ -53,6 +53,7 @@ type Manager struct {
 	// busyCheck runs before merge and PR (review.go).
 	busyCheck func(ctx context.Context, id string) error
 	scm       *scm.Registry
+	scmAuth   SCMAuth
 	locks     map[string]*wsLock
 
 	// sandbox is nil if the daemon runs without the Docker sandbox.

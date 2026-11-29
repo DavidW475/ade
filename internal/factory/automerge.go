@@ -225,7 +225,7 @@ func (r *Runner) awaitMerge(ctx context.Context, run *store.Run, st store.RunSte
 	if w.PRMergeable != "mergeable" {
 		return r.waitMsg(ctx, run, st, "auto-merge: waiting until the provider has computed mergeability")
 	}
-	if err := r.opts.Workspaces.MergePR(ctx, run.WorkspaceID, pol.Strategy); err != nil {
+	if err := r.opts.Workspaces.MergePR(ctx, run.WorkspaceID, pol.Strategy, run.CreatedBy); err != nil {
 		if errors.Is(err, context.Canceled) {
 			return err
 		}
