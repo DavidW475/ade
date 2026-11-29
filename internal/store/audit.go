@@ -104,46 +104,36 @@ type AuditFilter struct {
 
 // ListAudit returns entries, newest first.
 func (s *Store) ListAudit(ctx context.Context, f AuditFilter) ([]*AuditEntry, error) {
-	var where []string
-	var args []any
+	// A fixed query: every filter is a parameter that is off when empty.
+	var projects any // NULL: all projects
 	if f.ProjectIDs != nil {
-		if len(f.ProjectIDs) == 0 {
-			return []*AuditEntry{}, nil
+		data, _ := json.Marshal(f.ProjectIDs)
+		projects = string(data)
+	}
+	exact, prefix := f.Action, ""
+	if p, ok := strings.CutSuffix(f.Action, "."); ok && p != "" {
+		exact, prefix = "", f.Action
+	}
+	ts := func(t time.Time) string {
+		if t.IsZero() {
+			return ""
 		}
-		where = append(where, "project_id IN (?"+strings.Repeat(", ?", len(f.ProjectIDs)-1)+")")
-		for _, id := range f.ProjectIDs {
-			args = append(args, id)
-		}
+		return t.UTC().Format(timeLayout)
 	}
-	if f.Actor != "" {
-		where, args = append(where, "actor = ?"), append(args, f.Actor)
-	}
-	if prefix, ok := strings.CutSuffix(f.Action, "."); ok && prefix != "" {
-		where, args = append(where, "substr(action, 1, ?) = ?"), append(args, len(f.Action), f.Action)
-	} else if f.Action != "" {
-		where, args = append(where, "action = ?"), append(args, f.Action)
-	}
-	if !f.Since.IsZero() {
-		where, args = append(where, "ts >= ?"), append(args, f.Since.UTC().Format(timeLayout))
-	}
-	if !f.Until.IsZero() {
-		where, args = append(where, "ts < ?"), append(args, f.Until.UTC().Format(timeLayout))
-	}
-	if f.Before > 0 {
-		where, args = append(where, "id < ?"), append(args, f.Before)
-	}
-	q := `SELECT id, ts, actor_kind, actor, action, object, project_id, details, ip FROM audit_log`
-	if len(where) > 0 {
-		q += " WHERE " + strings.Join(where, " AND ")
-	}
-	q += " ORDER BY id DESC"
 	limit := min(f.Limit, 1000)
 	if f.Limit == 0 {
 		limit = 100
 	}
-	q += " LIMIT ?" // -1: no limit (SQLite)
-	args = append(args, limit)
-	rows, err := s.db.QueryContext(ctx, q, args...) //nolint:gosec // G202: fixed conditions, values as parameters
+	rows, err := s.db.QueryContext(ctx, `SELECT id, ts, actor_kind, actor, action, object, project_id, details, ip FROM audit_log
+		WHERE (?1 IS NULL OR project_id IN (SELECT value FROM json_each(?1)))
+		  AND (?2 = '' OR actor = ?2)
+		  AND (?3 = '' OR action = ?3)
+		  AND (?4 = '' OR substr(action, 1, length(?4)) = ?4)
+		  AND (?5 = '' OR ts >= ?5)
+		  AND (?6 = '' OR ts < ?6)
+		  AND (?7 = 0 OR id < ?7)
+		ORDER BY id DESC LIMIT ?8`, // LIMIT -1: none (export)
+		projects, f.Actor, exact, prefix, ts(f.Since), ts(f.Until), f.Before, limit)
 	if err != nil {
 		return nil, err
 	}
