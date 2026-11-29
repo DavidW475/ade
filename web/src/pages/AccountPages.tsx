@@ -10,11 +10,23 @@ import { createPasskey, passkeysSupported, getPasskey } from "../passkey";
 type PasskeyOptions = Parameters<typeof getPasskey>[0];
 type CreationOptions = Parameters<typeof createPasskey>[0];
 
+/** Reads and deletes the reason of a failed OIDC login (cookie ade_login_error). */
+function takeLoginError(): string | null {
+  const m = /(?:^|;\s*)ade_login_error=([^;]*)/.exec(document.cookie);
+  if (!m) return null;
+  document.cookie = "ade_login_error=; Max-Age=0; Path=/; Secure; SameSite=Lax";
+  try {
+    return decodeURIComponent((m[1] ?? "").replace(/\+/g, " ")) || null;
+  } catch {
+    return null;
+  }
+}
+
 /** Login with a passkey (remote listener with user accounts). */
 export function PasskeyLogin({ oidc, passkeys = true }: { oidc?: string; passkeys?: boolean }) {
   const qc = useQueryClient();
-  // An OIDC login that failed comes back with the reason.
-  const loginError = new URLSearchParams(window.location.search).get("login_error");
+  // An OIDC login that failed comes back with the reason in a short-lived cookie.
+  const [loginError] = useState(takeLoginError);
   const next = window.location.pathname + window.location.hash;
   const login = useMutation({
     mutationFn: async () => {

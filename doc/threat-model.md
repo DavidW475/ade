@@ -65,7 +65,7 @@ registries, attacks on the kernel or the container runtime itself (zero-days).
 | Open redirect after login | `next` only as a local path (`safeNext`) | – |
 | Ticket from history or referrer | One-time, valid for 2 min, the redirect removes it from the address bar, `Referrer-Policy: no-referrer` | – |
 | Login CSRF | Tickets are only issued with the daemon secret | – |
-| A team member reads or controls projects they don't belong to (M15) | Every route has a permission and a project scope (`routePerms`, ADR-036), checked before the handler, fail closed; lists and WebSocket streams only for visible projects; foreign projects answer 404; IDE tickets and PTY input need `work`, deliveries and gates `maintain`; decisions record the deciding user | Sandbox-less workspaces run with the daemon's user permissions for everybody with `work` |
+| A team member reads or controls projects they don't belong to (M15) | Every route has a permission and a project scope (`routePerms`, ADR-036), checked before the handler, fail closed; lists and WebSocket streams only for visible projects; foreign projects answer 404; IDE tickets and PTY input need `work`, deliveries and gates `maintain`; decisions record the deciding user | Sandbox-less workspaces run with the daemon's user permissions for everybody with `work` (enforcing the sandbox for users: #182) |
 | A team member's agent uses somebody else's provider key, or stored keys leak (ADR-038) | Credentials per user and project, AES-256-GCM at rest with a 0600 key file outside the database, bound to owner and name; the API never returns a value (last four characters only) and logs only names; the proxy policy follows the user of the workspace's running agent; users get the host's keys only with `remote.share_host_credentials` | Whoever can read `data_dir` (the daemon user) can decrypt them; a terminal of another user in the same workspace uses the running agent's key |
 | A team member's push or pull request goes out under somebody else's SCM account (#142, ADR-042) | Push, pull request and merge use the acting user's token (the run's creator for factory steps), else the project's; without one a user's delivery fails instead of using the host's login (unless `remote.share_host_credentials`); the token goes to git through the environment and an inline credential helper (the user's own helpers are switched off, nothing is written to disk or the command line), to `gh` as `GH_TOKEN`, and only over HTTPS | A project token is shared by everybody in the project without their own; reading PR states falls back to the host's login |
 | A team member denies having done something, or an intrusion goes unnoticed (#144, ADR-043) | Append-only audit log of logins (also failed ones), user, member, token and credential changes, deliveries, approvals (incl. the policy's), egress exceptions, agent and run starts, with actor, IP and project; only successful requests; never secret values; admins see everything, maintainers their projects | Whoever controls the daemon user can edit the database; read access to the dashboard alone can't |
@@ -188,3 +188,38 @@ Checked as part of #95. Findings are fixed (with a test) or filed as an issue.
 
 **Filed as an issue**
 - [x] **Fixed (#103):** a factory without a gate before `pull_request` pushed unreviewed agent code (incl. workflows)
+
+## 7. Review M15: remote and multi-user operation
+
+Checked as part of #145. Attackers considered in addition to A1–A5: an **attacker in the
+network** of the remote listener, a **malicious or compromised team member** (valid account,
+some project role), a **stolen session cookie or API token**, and an **agent that tries to reach
+another user's resources**.
+
+**TLS, host and origin** (`internal/daemon`, `internal/api/guard.go`)
+- [x] Remote listener TLS only (≥ 1.2), HSTS, `Host` must be the public host or `ws-<id>.<host>`, `Origin` must be that host over https; the daemon secret is never accepted there
+- [x] Security headers on every answer (CSP without inline scripts, `frame-ancestors 'none'`, `no-referrer`, `nosniff`)
+
+**Sessions, passkeys, OIDC, tokens** (`internal/account`, `internal/api`)
+- [x] Session cookies `HttpOnly`, `Secure`, `SameSite=Strict`, stored hashed, revocable; a disabled user loses sessions and tokens at once; roles are read on every request
+- [x] Passkeys with user verification and discoverable credentials; invitations single-use
+- [x] OIDC with PKCE, state bound to the browser, nonce, JWKS verification; e-mail linking only with a verified address
+- [x] **Fixed:** the reason of a failed OIDC login came back in the URL (`?login_error=`), so a link from elsewhere could put its own text on ADE's login page; now a short-lived cookie
+
+**Permissions on every route** (`internal/api/permissions.go`)
+- [x] Every REST and WebSocket route has a permission and project scope (test fails closed)
+- [x] **Fixed:** a developer could create a *lasting* network exception (`allow_workspace`, `allow_project`) by deciding an egress approval, although adding one directly needs maintainer; now both need maintainer, allowing once stays with developers
+- [x] **Fixed:** a user's IDE session wasn't bound to their login (only the owner's ticket sessions were): it stayed valid for 7 days after logout, disabling the account or removal from the project. Now IDE tickets and sessions of users are re-checked every 15 s against the session or token and the project role
+- [x] **Fixed:** open WebSockets (event stream, terminal) of a user stayed connected after logout, disabling or losing the role; they are now re-checked every 15 s and closed
+- [x] User budgets can only be raised by admins; the four-eyes rule (`approvals.require_other_user`) for gates
+
+**Per-user secrets** (`internal/credential`, `internal/daemon/credentials.go`)
+- [x] AES-256-GCM at rest, key file `0600`, bound to owner and name, write-only API; SCM tokens only to git through the environment and to `gh` as `GH_TOKEN`; users don't fall back to the host's credentials unless `remote.share_host_credentials`
+
+**Audit** (`internal/api/audit.go`)
+- [x] Logins (also failed ones), user/member/token/credential changes, deliveries, approvals (incl. policy), egress exceptions, agent/run start and stop
+- [x] **Fixed:** opening the IDE, creating workspaces and stopping agents were not recorded
+
+**Filed as an issue**
+- [ ] **#182:** without a sandbox, agents, terminals, the IDE and workspace setup of *any* developer run as the daemon user, who can read `credentials.key` and the database – every user's credentials and admin rights. Until #182: give user accounts only sandbox projects, or only admins (see the team checklist in the guide)
+

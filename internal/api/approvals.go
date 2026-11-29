@@ -76,6 +76,11 @@ func (s *Server) handleDecideApproval(w http.ResponseWriter, r *http.Request) {
 		if cur.Kind == store.ApprovalGate && req.Decision == store.DecisionAllow && !s.fourEyesOK(w, r, cur, req.Override) {
 			return
 		}
+		// A lasting network exception needs the same role as adding one directly (#145).
+		if (req.Decision == store.DecisionAllowWorkspace || req.Decision == store.DecisionAllowProject) &&
+			!s.requireProject(w, r, permMaintain, cur.ProjectID) {
+			return
+		}
 		if cur.Kind == store.ApprovalBudget && userBudget(cur) && !PrincipalOf(r).Admin() {
 			writeError(w, http.StatusForbidden, "only admins may raise a user's budget")
 			return

@@ -6,6 +6,19 @@ section of each version as release notes.
 
 ## [Unreleased]
 
+### Security
+
+- **Security review of remote and multi-user operation** (#145): a user's IDE session now ends
+  within seconds after logout, disabling the account or losing the project role (it stayed valid
+  for 7 days); open terminals and event streams of users are closed the same way; lasting network
+  exceptions from an approval need the maintainer role like adding one directly; the reason of a
+  failed single sign-on no longer comes through the URL; opening the IDE, creating workspaces and
+  stopping agents are recorded in the audit log.
+
+### Added
+
+- **"Running ADE for a team"** in the guide: a hardening checklist.
+
 ## [0.6.0] – 2026-11-29
 
 ### Added

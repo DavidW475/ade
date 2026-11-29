@@ -151,6 +151,30 @@ person: whoever started the run can't approve them (admins can, with a confirmat
 logged). Workspaces,
 sessions and runs show who started them.
 
+### Running ADE for a team
+
+Checklist before other people use your ADE (threat model: [threat-model.md](threat-model.md#7-review-m15-remote-and-multi-user-operation)):
+
+- [ ] **Remote listener with a real certificate** (`remote.tls.cert_file`) or the self-signed CA
+      distributed to every machine; `public_url` is a name only your network resolves.
+- [ ] **Accounts:** every person has their own user (`ade user add`, or OIDC with
+      `allowed_domains`/`allowed_groups`); `auto_create` only `member` or `viewer`; few admins.
+- [ ] **Sandbox for everything users run.** Without one, an agent, terminal or IDE runs as the
+      daemon user and can read `data_dir` – all credentials. Until #182 enforces it, put users only
+      into projects whose workspaces use the sandbox (`.ade/sandbox.yaml`), and keep host workspaces
+      to admins.
+- [ ] **Credentials per person:** own provider keys and SCM tokens (Account page) or project keys;
+      leave `remote.share_host_credentials` off.
+- [ ] **Least privilege in projects:** `viewer` for reading, `developer` for working, `maintainer`
+      only for those who deliver; `approvals.require_other_user: true` where changes need a second
+      person; auto-merge only with `require.ci` and branch protection at the provider.
+- [ ] **Budgets:** per user (`ade user budget`) and per project (`budget.monthly_usd`).
+- [ ] **Watch the audit log** (Audit page; export with `GET /api/audit?format=jsonl`) and keep
+      `data_dir` (database, `credentials.key`) out of shared backups.
+- [ ] **Updates:** leave `update.check` on; releases fix security issues.
+- [ ] **Leaving people:** disable the account (`ade user disable`): sessions, tokens, IDE sessions
+      and open terminals end within seconds; remove their project credentials.
+
 ### Audit log
 
 **Audit** (top bar, admins) lists who did what: logins and failed logins, users, members, API

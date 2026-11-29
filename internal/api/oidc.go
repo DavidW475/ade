@@ -71,6 +71,11 @@ func (s *Server) handleOIDCCallback(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, next, http.StatusSeeOther) //nolint:gosec // G710: next went through safeNext
 }
 
+// loginErrorCookie carries the reason of a failed OIDC login to the login page for a minute.
+// A cookie instead of a query parameter: a link from elsewhere can't put its own text on ADE's
+// login page (#145).
+const loginErrorCookie = "ade_login_error"
+
 // oidcFailed sends the browser back to the login page with the reason.
 func (s *Server) oidcFailed(w http.ResponseWriter, r *http.Request, msg string, count bool) {
 	if count {
@@ -78,5 +83,10 @@ func (s *Server) oidcFailed(w http.ResponseWriter, r *http.Request, msg string, 
 		s.auditLogin(r, "", true, map[string]any{"method": "oidc", "reason": msg})
 	}
 	s.opts.Logger.Warn("OIDC login failed", "remote", r.RemoteAddr, "reason", msg)
-	http.Redirect(w, r, "/?login_error="+url.QueryEscape(msg), http.StatusSeeOther)
+	if len(msg) > 300 {
+		msg = msg[:300]
+	}
+	// Readable by the page (not HttpOnly); it holds no secret and is deleted after reading.
+	http.SetCookie(w, &http.Cookie{Name: loginErrorCookie, Value: url.QueryEscape(msg), Path: "/", MaxAge: 60, Secure: true, SameSite: http.SameSiteLaxMode}) //nolint:gosec // G124: the page reads it
+	http.Redirect(w, r, "/", http.StatusSeeOther)
 }

@@ -51,7 +51,10 @@ var auditRoutes = []struct{ route, action string }{
 	{"DELETE /api/workspaces/{id}", "workspace.discard"},
 	{"POST /api/workspaces/{id}/egress/grants", "egress.grant"},
 	{"DELETE /api/egress-grants/{id}", "egress.revoke"},
+	{"POST /api/projects/{id}/workspaces", "workspace.create"},
+	{"POST /api/workspaces/{id}/ide/ticket", "ide.open"},
 	{"POST /api/agents", "agent.start"},
+	{"POST /api/sessions/{id}/stop", "agent.stop"},
 	{"POST /api/runs", "run.start"},
 	{"POST /api/runs/{id}/cancel", "run.cancel"},
 }
@@ -70,7 +73,7 @@ var auditObjects = map[string]string{
 	"/api/me/passkeys/": "passkey", "/api/me/sessions/": "session", "/api/me/tokens/": "token",
 	"/api/me/credentials/": "credential", "/api/users/": "user", "/api/projects/": "project",
 	"/api/workspaces/": "workspace", "/api/egress-grants/": "egress_grant", "/api/runs/": "run",
-	"/api/cli-login/": "cli_login",
+	"/api/cli-login/": "cli_login", "/api/sessions/": "session",
 }
 
 var wildcardRE = regexp.MustCompile(`\{([a-z]+)\}`)

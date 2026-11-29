@@ -42,7 +42,15 @@ type ideGrant struct {
 	workspace string
 	parent    string // dashboard session; empty for requests with the daemon secret
 	expires   time.Time
+	// check re-validates a user's grant (session or token still valid, still allowed to work
+	// in the project); nil for the owner. It runs at most every ideRecheck.
+	check   func() bool
+	checked time.Time
 }
+
+// ideRecheck is how often an IDE session of a user is checked against its login and
+// permissions (a disabled or removed user loses the IDE within this time).
+const ideRecheck = 15 * time.Second
 
 // NewAuth creates an Auth instance with the given daemon secret.
 func NewAuth(secret string) *Auth {
@@ -128,32 +136,56 @@ func (a *Auth) Logout(id string) {
 // NewIDETicket creates a one-time token for a workspace's IDE. parent is the caller's
 // dashboard session (empty for calls with the daemon secret).
 func (a *Auth) NewIDETicket(workspace, parent string) string {
+	return a.NewUserIDETicket(workspace, parent, nil)
+}
+
+// NewUserIDETicket is NewIDETicket for a user: check reports whether the user may still use
+// the IDE (#145); the ticket and the IDE session end as soon as it returns false.
+func (a *Auth) NewUserIDETicket(workspace, parent string, check func() bool) string {
 	t := RandomToken()
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	a.gcLocked()
-	a.ideTickets[t] = ideGrant{workspace: workspace, parent: parent, expires: a.now().Add(TicketTTL)}
+	a.ideTickets[t] = ideGrant{workspace: workspace, parent: parent, expires: a.now().Add(TicketTTL), check: check, checked: a.now()}
 	return t
+}
+
+// stillAllowed runs the grant's check if it is due; it must be called without a.mu.
+func (a *Auth) stillAllowed(g *ideGrant) bool {
+	if g.check == nil {
+		return true
+	}
+	a.mu.Lock()
+	due := a.now().Sub(g.checked) >= ideRecheck
+	a.mu.Unlock()
+	if !due {
+		return true
+	}
+	ok := g.check()
+	a.mu.Lock()
+	g.checked = a.now()
+	a.mu.Unlock()
+	return ok
 }
 
 // RedeemIDE redeems an IDE ticket for workspace and returns an IDE session ID.
 // A ticket for another workspace is discarded.
 func (a *Auth) RedeemIDE(ticket, workspace string) (string, bool) {
 	a.mu.Lock()
-	defer a.mu.Unlock()
 	g, ok := a.ideTickets[ticket]
-	if !ok {
-		return "", false
-	}
 	delete(a.ideTickets, ticket)
-	if g.workspace != workspace || !a.now().Before(g.expires) {
+	if !ok || g.workspace != workspace || !a.now().Before(g.expires) || (g.parent != "" && !a.validSessionLocked(g.parent)) {
+		a.mu.Unlock()
 		return "", false
 	}
-	if g.parent != "" && !a.validSessionLocked(g.parent) {
+	a.mu.Unlock()
+	if g.check != nil && !g.check() {
 		return "", false
 	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
 	id := RandomToken()
-	a.ideSessions[id] = ideGrant{workspace: workspace, parent: g.parent, expires: a.now().Add(SessionTTL)}
+	a.ideSessions[id] = ideGrant{workspace: workspace, parent: g.parent, expires: a.now().Add(SessionTTL), check: g.check, checked: a.now()}
 	return id, true
 }
 
@@ -163,16 +195,32 @@ func (a *Auth) ValidIDESession(id, workspace string) bool {
 		return false
 	}
 	a.mu.Lock()
-	defer a.mu.Unlock()
 	g, ok := a.ideSessions[id]
 	if !ok {
+		a.mu.Unlock()
 		return false
 	}
-	if !a.now().Before(g.expires) || (g.parent != "" && !a.validSessionLocked(g.parent)) {
+	if !a.now().Before(g.expires) || (g.parent != "" && !a.validSessionLocked(g.parent)) || g.workspace != workspace {
+		if g.workspace == workspace {
+			delete(a.ideSessions, id)
+		}
+		a.mu.Unlock()
+		return false
+	}
+	a.mu.Unlock()
+	if !a.stillAllowed(&g) {
+		a.mu.Lock()
 		delete(a.ideSessions, id)
+		a.mu.Unlock()
 		return false
 	}
-	return g.workspace == workspace
+	a.mu.Lock()
+	if cur, ok := a.ideSessions[id]; ok {
+		cur.checked = g.checked
+		a.ideSessions[id] = cur
+	}
+	a.mu.Unlock()
+	return true
 }
 
 func (a *Auth) gcLocked() {
