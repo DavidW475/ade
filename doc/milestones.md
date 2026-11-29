@@ -296,11 +296,12 @@ GitHub.
 - User accounts with passkeys and OIDC (#140), roles and project membership (#141)
 - Per-user credentials and budgets (#142), API tokens and `ade login` (#143)
 - Audit log (#144), security review and threat model (#145)
+- Users work only in sandbox workspaces (#182, from the review)
 
 **Done when:**
-- [ ] Two users work on the same ADE over HTTPS, each only sees their projects, uses their own
+- [x] Two users work on the same ADE over HTTPS, each only sees their projects, uses their own
   credentials, and every decision records who made it
-- [ ] The CLI works from another machine after `ade login`
+- [x] The CLI works from another machine after `ade login`
 
 **Not included:** passwords (passkeys and OIDC only).
 

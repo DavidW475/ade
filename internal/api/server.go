@@ -351,6 +351,15 @@ func (s *Server) requireAuth(h http.HandlerFunc) http.HandlerFunc {
 		if r, ok = s.authorize(w, r, p); !ok {
 			return
 		}
+		if p.User != nil && strings.EqualFold(r.Header.Get("Upgrade"), "websocket") {
+			if rp, found := routePerms[r.Pattern]; found {
+				projectID, _ := rp.scope(s, r)
+				ctx, cancel := context.WithCancel(r.Context())
+				defer cancel()
+				go s.watchAccess(ctx, cancel, s.recheck(r, p.User.ID, rp.perm, projectID))
+				r = r.WithContext(ctx)
+			}
+		}
 		s.audited(w, r, h)
 	}
 }

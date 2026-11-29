@@ -66,8 +66,8 @@ func TestOIDCLoginFlow(t *testing.T) {
 
 	// Without the browser's state cookie (login CSRF) the callback is refused.
 	w = e.remote("GET", callback, "", nil)
-	if w.Code != http.StatusSeeOther || !strings.Contains(w.Header().Get("Location"), "login_error=") {
-		t.Fatalf("callback without cookie: %d %q", w.Code, w.Header().Get("Location"))
+	if w.Code != http.StatusSeeOther || w.Header().Get("Location") != "/" || !strings.Contains(strings.Join(w.Header().Values("Set-Cookie"), ";"), loginErrorCookie+"=") {
+		t.Fatalf("callback without cookie: %d %q %q", w.Code, w.Header().Get("Location"), w.Header().Values("Set-Cookie"))
 	}
 	w = remoteDo(s, "GET", callback, "ade.example.lan:7443", func(r *http.Request) { r.AddCookie(stateCookie) })
 	if w.Code != http.StatusSeeOther || w.Header().Get("Location") != "/runs" {
@@ -79,8 +79,8 @@ func TestOIDCLoginFlow(t *testing.T) {
 	}
 	// The same code and state can't be used again.
 	w = remoteDo(s, "GET", callback, "ade.example.lan:7443", func(r *http.Request) { r.AddCookie(stateCookie) })
-	if !strings.Contains(w.Header().Get("Location"), "login_error=") {
-		t.Errorf("replay: %d %q", w.Code, w.Header().Get("Location"))
+	if !strings.Contains(strings.Join(w.Header().Values("Set-Cookie"), ";"), loginErrorCookie+"=") {
+		t.Errorf("replay: %d %q", w.Code, w.Header().Values("Set-Cookie"))
 	}
 	es, _ := st.ListAudit(ctx, store.AuditFilter{Action: "auth."})
 	var ok, failed int
