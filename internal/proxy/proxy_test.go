@@ -737,3 +737,46 @@ func TestMCPSetsFixedHeaders(t *testing.T) {
 		}
 	}
 }
+
+// A target that starts its (streaming) answer before it has read the request body must not
+// get the response cut off: the proxy keeps reading the client's body while it already writes
+// the response (full duplex, #156). The client sends the second half of the body only after it
+// has received the first event.
+func TestProviderStreamsBeforeBodyIsRead(t *testing.T) {
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// Like a streaming API that answers before it has read the request.
+		_ = http.NewResponseController(w).EnableFullDuplex()
+		w.Header().Set("Content-Type", "text/event-stream")
+		w.WriteHeader(200)
+		_, _ = io.WriteString(w, "data: one\n\n")
+		w.(http.Flusher).Flush()
+		n, _ := io.Copy(io.Discard, r.Body)
+		_, _ = fmt.Fprintf(w, "data: read %d\n\n", n)
+	}))
+	defer upstream.Close()
+	up, _ := url.Parse(upstream.URL)
+	s, ts := testProxy(t, up.Host, Options{Providers: map[string]Provider{"anthropic": {Upstream: up, Header: "X-Api-Key"}}})
+	if err := s.SetPolicy(Policy{Secrets: map[string]string{"anthropic": "sk-real"}}); err != nil {
+		t.Fatal(err)
+	}
+	pr, pw := io.Pipe()
+	half := strings.Repeat("x", 4<<10)
+	req, _ := http.NewRequest(http.MethodPost, ts.URL+"/p/anthropic/v1/messages", pr)
+	req.ContentLength = int64(2 * len(half))
+	go func() { _, _ = io.WriteString(pw, half) }()
+	client := &http.Client{Timeout: 10 * time.Second}
+	resp, err := client.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+	br := bufio.NewReader(resp.Body)
+	if line, _ := br.ReadString('\n'); line != "data: one\n" {
+		t.Fatalf("first line %q", line)
+	}
+	go func() { _, _ = io.WriteString(pw, half); _ = pw.Close() }()
+	rest, err := io.ReadAll(br)
+	if err != nil || !strings.Contains(string(rest), fmt.Sprintf("data: read %d", 2*len(half))) {
+		t.Fatalf("rest %q, error %v", rest, err)
+	}
+}

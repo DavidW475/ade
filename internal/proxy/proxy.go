@@ -710,6 +710,11 @@ func (s *Server) reverseWith(w http.ResponseWriter, r *http.Request, ev *Event, 
 	if r.Body != nil && r.Body != http.NoBody {
 		r.Body = body
 	}
+	// HTTP/1: without full duplex the server discards the unread request body as soon as the
+	// response starts. If the target answers before the transport has sent the whole body
+	// (e.g. a streaming endpoint that doesn't wait for it), sending fails, the transport
+	// closes the connection and the response is cut off (#156).
+	_ = http.NewResponseController(w).EnableFullDuplex()
 	rec := &recorder{ResponseWriter: w, tee: tee}
 	rp := &httputil.ReverseProxy{
 		ModifyResponse: func(resp *http.Response) error {

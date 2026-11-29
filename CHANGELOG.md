@@ -6,6 +6,12 @@ section of each version as release notes.
 
 ## [Unreleased]
 
+### Fixed
+
+- **Egress proxy cut off streamed answers** (#156): if a provider started its answer before the proxy had
+  sent the whole request body, the response ended after the first event. The proxy now reads the
+  request body while it already writes the response (full duplex).
+
 ### Added
 
 - **Auto-merge by risk** (M14, #137, ADR-033): `auto_merge` in `project.yaml` approves the gate
