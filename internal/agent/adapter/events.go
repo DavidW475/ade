@@ -34,7 +34,8 @@ type Status struct {
 	Model string `json:"model,omitempty"`
 }
 
-// Message is the payload of TypeMessage. Role is "user" or "assistant".
+// Message is the payload of TypeMessage. Role is "user", "assistant" or "system" (a notice of
+// ADE itself, e.g. after resolving conflicts).
 type Message struct {
 	Role string `json:"role"`
 	Text string `json:"text"`

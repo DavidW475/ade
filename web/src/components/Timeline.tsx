@@ -73,7 +73,7 @@ function EventItem({ ev }: { ev: SessionEvent }) {
       return (
         <li className={`tl-msg ${ev.payload.role}`}>
           <div className="tl-who">
-            {ev.payload.role === "user" ? "You" : "Agent"} <time>{formatTime(ev.ts, true)}</time>
+            {ev.payload.role === "user" ? "You" : ev.payload.role === "system" ? "ADE" : "Agent"} <time>{formatTime(ev.ts, true)}</time>
           </div>
           <div className="tl-text">{ev.payload.text}</div>
         </li>

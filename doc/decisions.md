@@ -808,3 +808,24 @@ ones as *superseded by ADR-xxx* instead of deleting them.
 - **Consequences:** a team server needs a working container runtime for its users. Existing host
   workspaces stay readable for users (diffs, sessions), but they can't run anything in them.
 
+## ADR-046: Resolving merge conflicts by an agent, base branch through a bundle
+
+- **Context:** pull requests of ADE get conflicts when the base branch moves on; ADE had no way
+  to fix them (#128). Workspaces have no remote to the main repository (ADR-005), and for
+  sandbox workspaces git runs in the container, where the main repository isn't mounted.
+- **Decision:** "Resolve conflicts" fetches the base branch – from the project's remote if
+  there is one (with the user's SCM token for reading, ADR-042), else the local branch – into a
+  private ref `refs/ade/base/<id>` of the main repository (an ade/ ref like the delivery steps of
+  ADR-013), writes it as a git **bundle** into the workspace's `.git` directory, and fetches the
+  bundle through the worktree (in the container, without hooks); the ref and the bundle are
+  removed again. The merge runs in the workspace; without conflicts it is committed and
+  delivered (collect, and push for a PR). With conflicts an agent session (role `resolve`, the
+  workspace's last adapter and model) gets the files and the instruction; when its turn ends ADE
+  checks for unmerged files and conflict markers, concludes the merge if needed, collects and
+  pushes. While a merge is in progress `collect` refuses, so no WIP commit takes conflict markers
+  as resolved.
+- **Consequences:** the merged commit has the base as second parent (a merge, no rebase), so the
+  PR's history stays intact. Fetching the remote base writes a temporary ref into the main
+  repository. Automatic resolution (`on_conflict: resolve`) and `wait_for_merge` are left for
+  later.
+

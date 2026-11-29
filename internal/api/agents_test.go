@@ -349,3 +349,21 @@ func TestDeleteWorkspaceStopsAgent(t *testing.T) {
 	a.call(t, "DELETE", "/api/workspaces/"+v.WorkspaceID, "", http.StatusNoContent, nil)
 	a.call(t, "GET", "/api/sessions/"+v.ID, "", http.StatusNotFound, nil)
 }
+
+func TestResolveConflictsRoute(t *testing.T) {
+	a := newAgentServer(t)
+	var ws store.Workspace
+	a.call(t, "POST", "/api/projects/"+a.project+"/workspaces", `{}`, http.StatusCreated, &ws)
+	// Nothing new on the base branch: nothing to resolve.
+	a.call(t, "POST", "/api/workspaces/"+ws.ID+"/resolve-conflicts", "", http.StatusBadRequest, nil)
+	a.call(t, "POST", "/api/workspaces/nope/resolve-conflicts", "", http.StatusNotFound, nil)
+	req, _ := http.NewRequest("POST", a.base+"/api/workspaces/"+ws.ID+"/resolve-conflicts", nil)
+	res, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = res.Body.Close()
+	if res.StatusCode != http.StatusUnauthorized {
+		t.Errorf("without auth: %d", res.StatusCode)
+	}
+}

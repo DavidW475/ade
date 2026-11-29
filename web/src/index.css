@@ -247,6 +247,7 @@ select:focus, textarea:focus { outline: 2px solid var(--accent); outline-offset:
 .timeline time { color: var(--muted); font-size: 0.78rem; margin-left: auto; white-space: nowrap; }
 .tl-msg { background: var(--card); border: 1px solid var(--border); border-radius: 10px; padding: 0.6rem 0.9rem; }
 .tl-msg.user { background: var(--info-bg); border-color: transparent; }
+.tl-msg.system { background: var(--ok-bg, var(--card)); border-style: dashed; }
 .tl-who { display: flex; gap: 0.5rem; font-size: 0.8rem; font-weight: 600; color: var(--muted); margin-bottom: 0.2rem; }
 .tl-text { white-space: pre-wrap; word-break: break-word; }
 .tl-thinking { color: var(--muted); font-size: 0.9rem; padding: 0 0.9rem; }

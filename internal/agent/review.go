@@ -88,9 +88,30 @@ func (m *Manager) Feedback(ctx context.Context, workspaceID string, req Feedback
 
 	// Take over the settings of the last agent session.
 	start := StartRequest{WorkspaceID: workspaceID, Task: comment, Adapter: req.Adapter, Model: req.Model, PermissionMode: req.PermissionMode}
-	ss, err := m.opts.Store.ListSessions(ctx, store.SessionFilter{WorkspaceID: workspaceID, Limit: 100})
+	if err := m.lastAgentSettings(ctx, &start); err != nil {
+		return nil, err
+	}
+	if a, err := m.opts.Adapters.Get(start.Adapter); err == nil && a.Capabilities().Terminal {
+		return nil, apperr.Invalid("feedback only goes to agents, not to a terminal")
+	}
+
+	if err := m.stopIdleAgents(ctx, workspaceID); err != nil {
+		return nil, err
+	}
+	sess, err := m.start(ctx, start, startExtra{Role: workspace.RoleFeedback, Prompt: FeedbackPrompt(comment, ws.BaseBranch, diff)})
 	if err != nil {
 		return nil, err
+	}
+	m.log.Info("feedback session started", "id", sess.ID, "workspace", workspaceID)
+	return sess, nil
+}
+
+// lastAgentSettings fills adapter, model and permission mode of start from the last agent
+// session (not a terminal) in the workspace, where start doesn't set them.
+func (m *Manager) lastAgentSettings(ctx context.Context, start *StartRequest) error {
+	ss, err := m.opts.Store.ListSessions(ctx, store.SessionFilter{WorkspaceID: start.WorkspaceID, Limit: 100})
+	if err != nil {
+		return err
 	}
 	for _, s := range ss {
 		a, err := m.opts.Adapters.Get(s.Adapter)
@@ -110,19 +131,7 @@ func (m *Manager) Feedback(ctx context.Context, workspaceID string, req Feedback
 		}
 		break
 	}
-	if a, err := m.opts.Adapters.Get(start.Adapter); err == nil && a.Capabilities().Terminal {
-		return nil, apperr.Invalid("feedback only goes to agents, not to a terminal")
-	}
-
-	if err := m.stopIdleAgents(ctx, workspaceID); err != nil {
-		return nil, err
-	}
-	sess, err := m.start(ctx, start, startExtra{Role: workspace.RoleFeedback, Prompt: FeedbackPrompt(comment, ws.BaseBranch, diff)})
-	if err != nil {
-		return nil, err
-	}
-	m.log.Info("feedback session started", "id", sess.ID, "workspace", workspaceID)
-	return sess, nil
+	return nil
 }
 
 // stopIdleAgents ends waiting agents in the workspace (status “done”).

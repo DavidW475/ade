@@ -41,7 +41,7 @@
             "type": "object",
             "required": ["role", "text"],
             "properties": {
-              "role": { "enum": ["user", "assistant"] },
+              "role": { "enum": ["user", "assistant", "system"] },
               "text": { "type": "string" }
             }
           }

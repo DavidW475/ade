@@ -48,6 +48,7 @@ var auditRoutes = []struct{ route, action string }{
 	{"DELETE /api/projects/{id}/credentials/{name}", "credential.remove"},
 	{"POST /api/workspaces/{id}/merge", "workspace.merge"},
 	{"POST /api/workspaces/{id}/pull-request", "workspace.pull_request"},
+	{"POST /api/workspaces/{id}/resolve-conflicts", "workspace.resolve_conflicts"},
 	{"DELETE /api/workspaces/{id}", "workspace.discard"},
 	{"POST /api/workspaces/{id}/egress/grants", "egress.grant"},
 	{"DELETE /api/egress-grants/{id}", "egress.revoke"},

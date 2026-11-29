@@ -88,6 +88,12 @@ export function ReviewPanel({
               </a>{" "}
               <PRStateBadge pr={w} />{" "}
               <RefreshPRButton workspace={w} />
+              {w.pr_mergeable === "conflicting" && (
+                <>
+                  {" "}
+                  <ResolveConflictsButton workspace={w} disabled={!ready || !!busy} />
+                </>
+              )}
             </span>
           )}
         </div>
@@ -117,6 +123,39 @@ export function ReviewPanel({
       {open === "feedback" && <FeedbackDialog workspace={w} onClose={close} />}
       {open === "discard" && <DiscardDialog workspace={w} sessions={sessions} onClose={close} />}
     </section>
+  );
+}
+
+/** Merges the current base branch into the workspace; an agent resolves the conflicts (#128). */
+export function ResolveConflictsButton({
+  workspace: w,
+  disabled,
+}: {
+  workspace: Pick<Workspace, "id" | "base_branch" | "pr_url">;
+  disabled?: boolean;
+}) {
+  const navigate = useNavigate();
+  const update = useWorkspaceUpdate(w.id);
+  const resolve = useMutation({
+    mutationFn: () => api.resolveConflicts(w.id),
+    onSuccess: (res) => {
+      if (res.session) void navigate(`/sessions/${res.session.id}`);
+      else if (res.workspace) update(res.workspace);
+    },
+  });
+  return (
+    <>
+      <button
+        type="button"
+        disabled={disabled || resolve.isPending}
+        title={`Merge the current ${w.base_branch || "base branch"} into the workspace; an agent resolves the conflicts, then ADE ${w.pr_url ? "pushes the PR again" : "collects the result"}`}
+        onClick={() => resolve.mutate()}
+      >
+        {resolve.isPending ? "Merging …" : "Resolve conflicts"}
+      </button>
+      {resolve.data && !resolve.data.session && <span className="hint"> Merged {resolve.data.base} without conflicts.</span>}
+      {resolve.isError && <Notice tone="bad">{errorMessage(resolve.error)}</Notice>}
+    </>
   );
 }
 
@@ -208,7 +247,10 @@ function MergeDialog({
                 </li>
               ))}
             </ul>
-            <p>Use “Give feedback” to ask the agent to adapt the changes to the current state.</p>
+            <p>
+              <ResolveConflictsButton workspace={w} /> merges the current <code>{w.base_branch}</code> into the workspace and lets an agent
+              resolve the conflicts; or use “Give feedback”.
+            </p>
           </Notice>
         ) : (
           <Notice tone="bad">{errorMessage(merge.error)}</Notice>
