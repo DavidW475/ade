@@ -7,7 +7,7 @@ import { api, mergeConflicts, type Diff, type FileChange, type FileSide, type Se
 import { errorMessage, formatTime, shortCommit } from "../format";
 import { agentBusy } from "../sessions";
 import { isSensitive } from "../sensitive";
-import { FileStatusBadge, LineStats, Modal, Notice } from "./ui";
+import { FileStatusBadge, LineStats, Modal, Notice, RiskBadge } from "./ui";
 
 const DiffEditor = lazy(() => import("./DiffEditor"));
 
@@ -54,6 +54,12 @@ export function ReviewPanel({
   const busy = agentBusy(sessions);
   const ready = w.status === "ready" || w.status === "setup_failed";
   const close = () => setOpen(null);
+  const risk = useQuery({
+    queryKey: ["risk", w.id, w.head_commit],
+    queryFn: () => api.risk(w.id),
+    enabled: hasChanges && ready,
+    staleTime: 30_000,
+  });
 
   return (
     <section className="panel review">
@@ -73,6 +79,7 @@ export function ReviewPanel({
               {w.merged_at && <span className="muted"> · {formatTime(w.merged_at)}</span>}
             </span>
           )}
+          {hasChanges && risk.data && <RiskBadge risk={risk.data} />}
           {w.pr_url && (
             <span>
               Pull request:{" "}

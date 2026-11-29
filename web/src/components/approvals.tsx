@@ -15,7 +15,7 @@ import { errorMessage, formatTime, formatUSD } from "../format";
 import { usePendingApprovals } from "../hooks/usePendingApprovals";
 import { ArtifactView } from "./runs";
 import { SensitiveNotice } from "./review";
-import { Badge, Notice } from "./ui";
+import { Badge, Notice, RiskBadge } from "./ui";
 
 const statusLabels: Record<ApprovalStatus, string> = {
   pending: "pending",
@@ -61,6 +61,7 @@ function GateFacts({ gate, workspaceId }: { gate: GateApprovalDetail; workspaceI
   const verdictTone = gate.verdict?.value === "approve" ? "ok" : gate.verdict?.value === "changes" ? "bad" : "neutral";
   return (
     <div className="gatefacts">
+      {gate.risk && <RiskBadge risk={gate.risk} />}
       {gate.verdict && (
         <span title={`${gate.verdict.artifact} (step ${gate.verdict.step})`}>
           review <Badge tone={verdictTone}>{gate.verdict.value}</Badge>

@@ -61,6 +61,13 @@ const (
 // ActionPullRequest creates a pull request at the end (delivery from M4).
 const ActionPullRequest = "pull_request"
 
+// RiskStep is the name under which conditions read the risk assessment (risk.level,
+// risk.score); RiskArtifact is its artifact.
+const (
+	RiskStep     = "risk"
+	RiskArtifact = "risk.json"
+)
+
 // GateHuman waits for an approval in the dashboard.
 const GateHuman = "human"
 
@@ -445,6 +452,9 @@ func (f *Factory) validate() string {
 			if other, ok := outputs[o.Name]; ok {
 				return fmt.Sprintf("%s.outputs: %s is already produced by role %s", at, o.Name, other)
 			}
+			if o.Name == RiskArtifact {
+				return fmt.Sprintf("%s.outputs: %s is reserved for the daemon's risk assessment", at, o.Name)
+			}
 			if o.Schema != "" {
 				if !strings.HasSuffix(o.Name, ".json") {
 					return fmt.Sprintf("%s.outputs: %s has a schema and must end in .json", at, o.Name)
@@ -574,6 +584,9 @@ func (f *Factory) validateFlow() string {
 		}
 		if _, ok := pos[s.Step.Step]; ok {
 			return fmt.Sprintf("flow: step %s already exists", s.Step.Step)
+		}
+		if s.Step.Step == RiskStep {
+			return "flow: the step name risk is reserved for the risk assessment"
 		}
 		pos[s.Step.Step] = s.Pos
 	}
@@ -762,6 +775,13 @@ func (f *Factory) checkWhen(at FlatStep, src string) string {
 	}
 	flat := f.Flat()
 	for _, path := range e.Paths() {
+		if path[0] == RiskStep {
+			// The daemon's risk assessment (risk.json), computed when the condition is evaluated.
+			if !slices.Contains([]string{"level", "score"}, path[1]) {
+				return fmt.Sprintf("risk has no field %s (level, score)", path[1])
+			}
+			continue
+		}
 		p := f.Pos(path[0])
 		if p < 0 {
 			return fmt.Sprintf("step %s does not exist", path[0])

@@ -87,6 +87,11 @@ allows anything.
 | `budget.monthly_usd` | number | `0` (none) | Cost limit for all sessions of the project per calendar month (UTC). |
 | `scm.provider` | string | from the remote URL | SCM provider of the repository: `github` or `azure`. Only needed if the remote's host doesn't reveal it (`github.com`/other hosts → GitHub, `dev.azure.com`, `*.visualstudio.com` → Azure DevOps). |
 | `scm.host` | string | provider default | Host of GitHub Enterprise or Azure DevOps Server, e.g. `tfs.example.com`. |
+| `risk.paths.critical` | list of globs | – | Changes here are always risk level `critical` (in addition to workflows, CI files and `.ade/`). `**` matches any directories, a pattern without `/` matches the file name everywhere. |
+| `risk.paths.high` | list of globs | – | Changes here are at least risk level `high` (+25 points). |
+| `risk.paths.low` | list of globs | – | Files only here (e.g. `doc/**`, `*.md`) add no size points. |
+| `risk.thresholds.low` | int | `20` | Highest score that still counts as `low`. |
+| `risk.thresholds.medium` | int | `50` | Highest score that still counts as `medium`; above is `high`. |
 | `triggers[].name` | string | – | Unique name of the trigger (lowercase letters, digits, `-`, `_`). |
 | `triggers[].factory` | string | – | Factory the trigger starts. |
 | `triggers[].inputs` | map | – | Fixed inputs of the run. With `github_issues`, `task` comes from the issue. |

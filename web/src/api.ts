@@ -140,6 +140,15 @@ export interface BudgetApprovalDetail {
   step_usd: number;
 }
 
+export type RiskLevel = "low" | "medium" | "high" | "critical";
+
+/** Deterministic risk assessment of a workspace's changes (risk.json). */
+export interface RiskAssessment {
+  level: RiskLevel;
+  score: number;
+  reasons: { rule: string; detail: string; points: number; level?: RiskLevel }[];
+}
+
 /** Gate of a factory run (gate: human). */
 export interface GateApprovalDetail {
   run_id: string;
@@ -158,6 +167,7 @@ export interface GateApprovalDetail {
   /** Artifacts the card shows inline (field show of the gate), in the version of the gate's time. */
   show?: { name: string; step: string; iteration: number }[];
   /** Key facts (each only if known). */
+  risk?: RiskAssessment;
   verdict?: { step: string; artifact: string; value: string };
   tests?: { step: string; artifact: string; passed: number; failed: number };
   diff?: { files: number; additions: number; deletions: number };
@@ -703,6 +713,7 @@ export const api = {
     request<WorkspaceEgress>("GET", `/api/workspaces/${encodeURIComponent(id)}/egress${blockedOnly ? "?blocked=1" : ""}`),
   workspace: (id: string) => request<Workspace>("GET", `/api/workspaces/${encodeURIComponent(id)}`),
   deleteWorkspace: (id: string) => request<void>("DELETE", `/api/workspaces/${encodeURIComponent(id)}`),
+  risk: (id: string) => request<RiskAssessment>("GET", `/api/workspaces/${encodeURIComponent(id)}/risk`),
   diff: (id: string, patch = true) =>
     request<Diff>("GET", `/api/workspaces/${encodeURIComponent(id)}/diff${patch ? "" : "?patch=false"}`),
   file: (id: string, path: string, oldPath?: string) => {

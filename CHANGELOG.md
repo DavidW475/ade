@@ -8,6 +8,12 @@ section of each version as release notes.
 
 ### Added
 
+- **Risk assessment** (M14, #136, ADR-030): the daemon rates every change `low`, `medium`,
+  `high` or `critical` from fixed rules and the project's path classes (`risk` in
+  `project.yaml`). Gate cards and the review panel show the level with its reasons
+  (`GET /api/workspaces/{id}/risk`); factory conditions can use `risk.level` and `risk.score`,
+  and runs store `risk.json`. A `risk` field in a role's structured artifact can only raise the
+  level.
 - **Azure DevOps work items as triggers** (M13, #134): `triggers[].issues` (new name of
   `github_issues`, which keeps working) polls the project's provider. On Azure DevOps it starts a
   run per work item with the tag, optionally filtered by `states`, `types` and `authors`

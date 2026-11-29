@@ -523,3 +523,20 @@ ones as *superseded by ADR-xxx* instead of deleting them.
   DevOps work items are both numeric).
 - **Consequences:** `gh` is only called in `internal/scm`. New providers are a new file in that
   package. An Azure DevOps remote now gets a clear "not supported yet" error until #133.
+
+## ADR-030: Deterministic risk assessment, agents can only raise it
+
+- **Context:** auto-merge (M14) needs to know which changes are harmless. An LLM's opinion alone
+  can be steered by the change itself (prompt injection in code or issue text) and is not
+  reproducible.
+- **Decision:** `internal/risk` assesses a diff with fixed rules (size, files, dependencies,
+  migrations, deleted tests, binaries, possible secrets in added lines) and the project's path
+  classes (`risk` in `project.yaml`, read from the main repository like the rest of the project
+  configuration). Workflows, CI files and `.ade/` are always `critical`. The result
+  (`risk.json`: level, score, reasons) is computed by the daemon before gates and for conditions
+  (`risk.level`, `risk.score`). A `risk` field in a role's structured artifact can only raise the
+  level.
+- **Consequences:** the assessment is explainable and the same for the same diff; it is coarse
+  and depends on the project maintaining its path classes. Gaming it needs a change of
+  `.ade/project.yaml`, which is itself `critical`.
+

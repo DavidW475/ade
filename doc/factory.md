@@ -194,6 +194,18 @@ stateDiagram-v2
   the remainder as session budget and pauses with a budget approval when it is exceeded (as in
   M8). `max_duration` limits the roles' working time (waiting at gates does not count); after
   that the run fails.
+- **Risk:** before every gate and whenever a condition reads `risk.level` or `risk.score`, the
+  daemon assesses the workspace's changes deterministically (no LLM) and stores the result as
+  the artifact `risk.json`; the gate card shows the level with its reasons. Rules: size (one point
+  per 20 changed lines up to 60, plus one per file beyond three; files only in `risk.paths.low`
+  don't count), dependency manifests and lock files (+15), migrations and `*.sql` (+20), deleted
+  tests (+25), binary files (+10), paths in `risk.paths.high` (+25, at least `high`), and always
+  `critical`: workflows/CI files, `.ade/`, `risk.paths.critical` and added lines that look like a
+  secret. Score up to `thresholds.low` (20) is `low`, up to `thresholds.medium` (50) `medium`,
+  above `high`. A structured artifact with a top-level field `risk` (`low` … `critical`, e.g.
+  from an assessor role) can **raise** the level, never lower it. The step name `risk` and the
+  artifact name `risk.json` are reserved. Example: `when: "risk.level != 'low'"` on a gate makes
+  the human look only at riskier changes.
 
 ## 4. Models and providers
 

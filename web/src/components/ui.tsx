@@ -1,5 +1,5 @@
 import { useEffect, useRef, type ReactNode } from "react";
-import type { FileStatus, SessionStatus, WorkspaceStatus } from "../api";
+import type { FileStatus, RiskAssessment, RiskLevel, SessionStatus, WorkspaceStatus } from "../api";
 
 const workspaceLabels: Record<WorkspaceStatus, string> = {
   creating: "creating",
@@ -21,6 +21,20 @@ type Tone = "ok" | "warn" | "bad" | "busy" | "neutral";
 
 export function Badge({ tone = "neutral", children }: { tone?: Tone; children: ReactNode }) {
   return <span className={`badge ${tone}`}>{children}</span>;
+}
+
+const riskTone: Record<RiskLevel, Tone> = { low: "ok", medium: "warn", high: "bad", critical: "bad" };
+
+/** Risk level with the reasons as tooltip. */
+export function RiskBadge({ risk }: { risk: RiskAssessment }) {
+  const reasons = risk.reasons
+    .filter((r) => r.points > 0 || r.level)
+    .map((r) => `${r.rule}: ${r.detail}${r.points ? ` (+${r.points})` : ""}${r.level ? ` (≥ ${r.level})` : ""}`);
+  return (
+    <span title={[`score ${risk.score}`, ...reasons].join("\n")}>
+      risk <Badge tone={riskTone[risk.level]}>{risk.level}</Badge>
+    </span>
+  );
 }
 
 export function WorkspaceStatusBadge({ status }: { status: WorkspaceStatus }) {

@@ -12,6 +12,7 @@ import (
 
 	"github.com/DavidW475/ade/internal/apperr"
 	"github.com/DavidW475/ade/internal/git"
+	"github.com/DavidW475/ade/internal/risk"
 	"github.com/DavidW475/ade/internal/scm"
 	"github.com/DavidW475/ade/internal/store"
 )
@@ -479,6 +480,25 @@ func checkRelPath(p string) error {
 		return apperr.Invalid("invalid file path %q", p)
 	}
 	return nil
+}
+
+// Risk assesses the workspace's changes against the base commit with the project's risk
+// configuration (risk.Assess).
+func (m *Manager) Risk(ctx context.Context, id string) (*risk.Assessment, error) {
+	w, err := m.store.GetWorkspace(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	d, err := m.Diff(ctx, id, true)
+	if err != nil {
+		return nil, err
+	}
+	var cfg *risk.Config
+	if v, err := m.projects.Get(ctx, w.ProjectID); err == nil && v.Config != nil {
+		cfg = v.Config.Risk
+	}
+	a := risk.Assess(d, cfg)
+	return &a, nil
 }
 
 // SensitivePaths are paths whose changes a human must see before a push: workflows and
