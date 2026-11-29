@@ -38,6 +38,16 @@ func (m *Manager) ResolveConflicts(ctx context.Context, workspaceID, user string
 	if err := m.stopIdleAgents(ctx, workspaceID); err != nil {
 		return nil, err
 	}
+	// A merge already waits (e.g. resolved by hand in the IDE): finish it.
+	if pending, files, err := m.opts.Workspaces.PendingBaseMerge(ctx, workspaceID); err != nil {
+		return nil, err
+	} else if pending {
+		w, err := m.opts.Workspaces.FinishBaseMerge(ctx, workspaceID, user, files)
+		if err != nil {
+			return nil, err
+		}
+		return &ResolveResult{BaseMerge: workspace.BaseMerge{Base: w.BaseBranch}, Workspace: w}, nil
+	}
 	bm, err := m.opts.Workspaces.StartBaseMerge(ctx, workspaceID, user)
 	if err != nil {
 		return nil, err

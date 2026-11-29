@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/DavidW475/ade/internal/apperr"
@@ -130,10 +131,16 @@ func (m *Manager) FinishBaseMerge(ctx context.Context, id, user string, files []
 	if err != nil {
 		return nil, err
 	}
-	if left, err := git.Unmerged(ctx, *wt); err != nil {
+	// Files still unmerged for git count as resolved once they have no markers (resolved in the
+	// IDE without git add); ConcludeMerge stages them.
+	unmerged, err := git.Unmerged(ctx, *wt)
+	if err != nil {
 		return nil, err
-	} else if len(left) > 0 {
-		return nil, apperr.Conflict("conflicts are not resolved yet: %s", strings.Join(left, ", "))
+	}
+	for _, f := range unmerged {
+		if !slices.Contains(files, f) {
+			files = append(files, f)
+		}
 	}
 	if left, err := git.ConflictMarkers(ctx, *wt, files); err != nil {
 		return nil, err
@@ -186,4 +193,26 @@ func (m *Manager) mergeInProgress(ctx context.Context, wt *git.Worktree) error {
 		return apperr.Conflict("a merge with the base branch is in progress in the workspace – resolve its conflicts first (or let the agent finish)")
 	}
 	return nil
+}
+
+// PendingBaseMerge reports whether a base merge waits in the workspace, and returns the files it
+// changes compared to the branch (where conflict markers could be left).
+func (m *Manager) PendingBaseMerge(ctx context.Context, id string) (bool, []string, error) {
+	w, err := m.store.GetWorkspace(ctx, id)
+	if err != nil {
+		return false, nil, err
+	}
+	if !hasWorktree(w) {
+		return false, nil, nil
+	}
+	wt, err := m.worktree(ctx, w, true)
+	if err != nil {
+		return false, nil, err
+	}
+	busy, err := git.MergeInProgress(ctx, *wt)
+	if err != nil || !busy {
+		return false, nil, err
+	}
+	files, err := git.ChangedAgainstHead(ctx, *wt)
+	return true, files, err
 }

@@ -100,4 +100,20 @@ func TestResolveConflictsReportsWhatIsLeft(t *testing.T) {
 	if _, err := e.ws.Collect(e.ctx, s1.WorkspaceID, ""); err == nil {
 		t.Error("collect during an unresolved merge")
 	}
+	// Pressing the button again with the markers still there: refused, nothing delivered.
+	if _, err := e.m.ResolveConflicts(e.ctx, s1.WorkspaceID, ""); err == nil || !strings.Contains(err.Error(), "README.md") {
+		t.Errorf("finish with markers: %v", err)
+	}
+	// Resolved by hand (as in the IDE), not committed: the button finishes the merge.
+	w, _ := e.ws.Get(e.ctx, s1.WorkspaceID)
+	if err := os.WriteFile(filepath.Join(w.Path, "README.md"), []byte("by hand\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	res, err = e.m.ResolveConflicts(e.ctx, s1.WorkspaceID, "")
+	if err != nil || res.Session != nil || res.Workspace == nil {
+		t.Fatalf("finish by hand: %+v, %v", res, err)
+	}
+	if out, err := exec.Command("git", "-C", repo, "merge-base", "--is-ancestor", "main", res.Workspace.HeadCommit).CombinedOutput(); err != nil {
+		t.Errorf("collected branch doesn't contain main: %v %s", err, out)
+	}
 }

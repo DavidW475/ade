@@ -143,3 +143,19 @@ func AbortMerge(ctx context.Context, w Worktree) error {
 	_, err := Run(ctx, workspaceCmd(w, nil, "merge", "--abort"))
 	return err
 }
+
+// ChangedAgainstHead returns the files of the working tree that differ from HEAD (staged or
+// not, without untracked ones).
+func ChangedAgainstHead(ctx context.Context, w Worktree) ([]string, error) {
+	out, err := Run(ctx, workspaceCmd(w, nil, "diff", "--name-only", "-z", "HEAD"))
+	if err != nil {
+		return nil, err
+	}
+	var files []string
+	for _, f := range splitZ(out) {
+		if f != "" {
+			files = append(files, f)
+		}
+	}
+	return files, nil
+}
