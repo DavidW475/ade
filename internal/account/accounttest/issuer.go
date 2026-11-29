@@ -27,8 +27,6 @@ type Issuer struct {
 	key    *rsa.PrivateKey
 	mu     sync.Mutex
 	auth   map[string]authReq // code → request
-	// claims for the next code; nonce "" means: the one of the request
-	claims map[string]any
 }
 
 type authReq struct {
