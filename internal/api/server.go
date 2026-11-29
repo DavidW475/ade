@@ -56,6 +56,8 @@ type Options struct {
 	Runs *factory.Runner
 	// Triggers are the factories' triggers (optional).
 	Triggers *trigger.Service
+	// AutoMerge controls auto-merge daemon-wide (optional; without it /api/auto-merge is missing).
+	AutoMerge AutoMergeSettings
 }
 
 // UsageStore is the part of the database for costs.
@@ -98,6 +100,7 @@ func New(opts Options) *Server {
 	s.routesApprovals(mux)
 	s.routesUsage(mux)
 	s.routesRuns(mux)
+	s.routesAutoMerge(mux)
 	s.routesTriggers(mux)
 	unknown := func(w http.ResponseWriter, _ *http.Request) {
 		writeError(w, http.StatusNotFound, "unknown API path")

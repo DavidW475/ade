@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/DavidW475/ade/internal/apperr"
+	"github.com/DavidW475/ade/internal/scm"
 	"github.com/DavidW475/ade/internal/store"
 )
 
@@ -65,6 +66,31 @@ func (m *Manager) RefreshPR(ctx context.Context, id string) (*store.Workspace, e
 		}
 	}
 	return m.store.GetWorkspace(ctx, id)
+}
+
+// MergePR merges the workspace's pull request at the provider (branch protection and required
+// reviews there apply; ADE never merges as an admin).
+func (m *Manager) MergePR(ctx context.Context, id, strategy string) error {
+	w, err := m.store.GetWorkspace(ctx, id)
+	if err != nil {
+		return err
+	}
+	if w.PRURL == "" {
+		return apperr.Invalid("workspace %s has no pull request", id)
+	}
+	p, err := m.store.GetProject(ctx, w.ProjectID)
+	if err != nil {
+		return err
+	}
+	prov, repo, err := m.provider(ctx, p.ID, p.RepoPath)
+	if err != nil {
+		return err
+	}
+	if err := prov.MergePR(ctx, repo, w.PRURL, scm.MergeOptions{Strategy: strategy}); err != nil {
+		return err
+	}
+	m.log.Info("pull request merged", "id", id, "url", w.PRURL, "strategy", strategy)
+	return nil
 }
 
 // PollPRs refreshes all open pull requests. Errors (provider not reachable, CLI missing) leave

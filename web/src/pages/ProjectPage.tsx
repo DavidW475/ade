@@ -1,12 +1,12 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState, type FormEvent } from "react";
 import { Link, useNavigate, useParams } from "react-router";
-import { api, isBusy, type Workspace } from "../api";
+import { api, isBusy, type ProjectConfig, type Workspace } from "../api";
 import { SessionTable, StartAgent } from "../components/agents";
 import { SandboxBadge, SandboxToggle } from "../components/sandbox";
 import { sandboxDefault, useSandboxInfo } from "../sandbox";
 import { useSessions } from "../sessions";
-import { LineStats, Notice, PRStateBadge, WorkspaceStatusBadge } from "../components/ui";
+import { Badge, LineStats, Notice, PRStateBadge, WorkspaceStatusBadge } from "../components/ui";
 import { errorMessage, formatTime, formatUSD, shortCommit } from "../format";
 import { MonthlyBudget, UsageAmount } from "../components/usage";
 import { useUsage } from "../hooks/useUsage";
@@ -93,6 +93,8 @@ export function ProjectPage() {
           <p>New workspaces can only be created after it is fixed.</p>
         </Notice>
       )}
+
+      {p.config.auto_merge?.enabled && <AutoMergePanel policy={p.config.auto_merge} />}
 
       <div className="sectionhead">
         <h2>Factory runs</h2>
@@ -282,3 +284,42 @@ function RemoveProject({ projectId, name, workspaceCount }: { projectId: string;
     </div>
   );
 }
+
+/** Auto-merge policy of the project and the daemon-wide pause. */
+function AutoMergePanel({ policy }: { policy: NonNullable<ProjectConfig["auto_merge"]> }) {
+  const qc = useQueryClient();
+  const state = useQuery({ queryKey: ["auto-merge"], queryFn: api.autoMerge });
+  const toggle = useMutation({
+    mutationFn: (paused: boolean) => api.setAutoMergePaused(paused),
+    onSuccess: (s) => qc.setQueryData(["auto-merge"], s),
+  });
+  const s = state.data;
+  const active = s?.allowed && !s.paused;
+  const req = [
+    `risk at most ${policy.max_risk}`,
+    policy.require.checks !== false && "checks passed",
+    policy.require.ci !== false && "PR checks green",
+    policy.require.review && `${policy.require.review}`,
+    policy.factories?.length && `factories ${policy.factories.join(", ")}`,
+  ].filter(Boolean);
+  return (
+    <section className="panel">
+      <div className="sectionhead">
+        <h2>
+          Auto-merge <Badge tone={active ? "ok" : "warn"}>{!s ? "…" : !s.allowed ? "off in config.yaml" : s.paused ? "paused" : "active"}</Badge>
+        </h2>
+        {s?.allowed && (
+          <button type="button" disabled={toggle.isPending} onClick={() => toggle.mutate(!s.paused)}>
+            {s.paused ? "Resume auto-merge" : "Pause auto-merge"}
+          </button>
+        )}
+      </div>
+      <p className="hint">
+        Factory runs are merged without a human when: {req.join(" · ")} (strategy {policy.strategy || "merge"}). Changes to workflows, CI files and{" "}
+        <code>.ade/</code> are never merged automatically. The pause applies to all projects.
+      </p>
+      {toggle.isError && <Notice tone="bad">{errorMessage(toggle.error)}</Notice>}
+    </section>
+  );
+}
+

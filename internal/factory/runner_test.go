@@ -165,6 +165,8 @@ type env struct {
 	agents    *agent.Manager
 	approvals *approval.Service
 	runner    *Runner
+	// autoMergeOff is returned by the runner's AutoMergeAllowed (nil: allowed).
+	autoMergeOff error
 }
 
 func setup(t *testing.T) *env {
@@ -257,7 +259,8 @@ func (e *env) boot() {
 		e.t.Fatal(err)
 	}
 	e.runner = New(Options{Store: e.st, Projects: e.ps, Workspaces: e.ws, Agents: e.agents, Gates: e.approvals,
-		DataDir: e.dataDir, Logger: e.log, Tick: 200 * time.Millisecond, LimitBackoff: 200 * time.Millisecond, LimitMargin: -1})
+		DataDir: e.dataDir, Logger: e.log, Tick: 200 * time.Millisecond, LimitBackoff: 200 * time.Millisecond, LimitMargin: -1,
+		PRCheckInterval: 50 * time.Millisecond, AutoMergeAllowed: func(context.Context) error { return e.autoMergeOff }})
 	if err := e.runner.Recover(e.ctx); err != nil {
 		e.t.Fatal(err)
 	}

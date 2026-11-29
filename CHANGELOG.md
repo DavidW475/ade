@@ -8,6 +8,12 @@ section of each version as release notes.
 
 ### Added
 
+- **Auto-merge by risk** (M14, #137, ADR-033): `auto_merge` in `project.yaml` approves the gate
+  before the pull request on behalf of a policy when the risk is low enough, the checks passed and
+  optional review conditions hold; ADE then waits for the PR's checks and merges it through the
+  provider (merge, squash or rebase). Red checks, conflicts or a timeout leave the PR for a human.
+  Approvals show "approved by policy" with the reasons; `auto_merge: false` in `config.yaml` and a
+  pause on the project page (`/api/auto-merge`) switch it off.
 - **Pull request state** (#128, ADR-032): ADE polls the PRs it created every 2 minutes through the
   provider and shows open / conflicts / checks failing / merged / closed on the workspace, the
   project page and the run ("Done – merged"); "refresh" checks right away

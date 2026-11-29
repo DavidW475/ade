@@ -35,7 +35,11 @@ const decisionLabels: Record<ApprovalDecision, string> = {
 export function ApprovalStatusBadge({ a }: { a: Approval }) {
   const tone = a.status === "approved" ? "ok" : a.status === "pending" ? "warn" : a.status === "denied" ? "bad" : "neutral";
   const label =
-    a.status === "approved" && a.decision && a.kind === "egress" ? decisionLabels[a.decision] : statusLabels[a.status];
+    a.status === "approved" && a.decided_by === "policy"
+      ? "approved by policy"
+      : a.status === "approved" && a.decision && a.kind === "egress"
+        ? decisionLabels[a.decision]
+        : statusLabels[a.status];
   return <Badge tone={tone}>{label}</Badge>;
 }
 
@@ -53,6 +57,23 @@ function Remaining({ until }: { until: string }) {
     <span className="muted" title={`expires at ${formatTime(until)}, then it counts as denied`}>
       {text}
     </span>
+  );
+}
+
+/** Why the auto_merge policy approved the gate – or why not. */
+function AutoMergeNote({ decision }: { decision: NonNullable<GateApprovalDetail["auto_merge"]> }) {
+  if (decision.eligible) {
+    return (
+      <p className="hint">
+        <Badge tone="ok">auto-merge</Badge> Approved by the project's <code>auto_merge</code> policy: {decision.held?.join(" · ")}. ADE merges the pull
+        request once its checks are green.
+      </p>
+    );
+  }
+  return (
+    <p className="hint">
+      <Badge tone="neutral">auto-merge</Badge> Not merged automatically: {decision.missing?.join(" · ")}.
+    </p>
   );
 }
 
@@ -229,6 +250,7 @@ export function ApprovalCard({ a, showContext = true }: { a: Approval; showConte
         </p>
       )}
       {gate && <GateFacts gate={gate} workspaceId={a.workspace_id} />}
+      {gate?.auto_merge && <AutoMergeNote decision={gate.auto_merge} />}
       {gate?.sensitive?.length ? <SensitiveNotice paths={gate.sensitive} /> : null}
       {gate?.unattended && (
         <p className="hint">

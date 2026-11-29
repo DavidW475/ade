@@ -207,6 +207,18 @@ stateDiagram-v2
   Without `checks` in `project.yaml` the step is skipped, so the templates work everywhere.
   `checks_required: true` makes the step mandatory for every factory with a pull request;
   triggered runs need it as soon as the project defines checks.
+- **Auto-merge** (`auto_merge` in `project.yaml`, ADR-033): at the last human gate before
+  `action: pull_request` ADE evaluates the project's policy. If every condition holds – risk at
+  most `max_risk` (`low` or `medium`), no workflows or `.ade/` changed, a `gate: checks` passed for
+  exactly these changes (`require.checks`, default on), the condition `require.review` (e.g.
+  `review.verdict == 'approve'`) is true, the factory is listed in `factories` (empty: all), the
+  gate wasn't denied by a human in an earlier pass, and auto-merge is neither switched off in
+  `config.yaml` nor paused – the gate is approved by the policy (`decided_by: policy`, the gate
+  card lists the reasons). The pull request is created as usual; the step then waits for the PR's
+  checks at the provider (`require.ci`, default on; at most `ci_timeout`, default 1h) and merges it
+  through the provider with `strategy` (branch protection applies, never as admin). Red checks,
+  conflicts, a timeout or a pause stop auto-merge and leave the PR for a human. If a condition
+  doesn't hold, the gate waits for a human as without a policy and shows what was missing.
 - **Risk:** before every gate and whenever a condition reads `risk.level` or `risk.score`, the
   daemon assesses the workspace's changes deterministically (no LLM) and stores the result as
   the artifact `risk.json`; the gate card shows the level with its reasons. Rules: size (one point

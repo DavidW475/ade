@@ -13,6 +13,20 @@ export interface ProjectConfig {
   adapter?: string;
   setup?: string[];
   budget?: { session_usd?: number; monthly_usd?: number };
+  /** Auto-merge policy (M14). */
+  auto_merge?: {
+    enabled: boolean;
+    max_risk: "low" | "medium";
+    require: { checks?: boolean; ci?: boolean; review?: string };
+    strategy?: string;
+    factories?: string[];
+  };
+}
+
+/** Daemon-wide auto-merge switches: config.yaml (allowed) and the pause in the dashboard. */
+export interface AutoMergeState {
+  allowed: boolean;
+  paused: boolean;
 }
 
 export interface Project {
@@ -135,6 +149,8 @@ export interface Approval {
   created_at: string;
   expires_at: string;
   decided_at?: string;
+  /** "policy": approved by the project's auto_merge policy. */
+  decided_by?: string;
 }
 
 export interface BudgetApprovalDetail {
@@ -173,6 +189,8 @@ export interface GateApprovalDetail {
   show?: { name: string; step: string; iteration: number }[];
   /** Key facts (each only if known). */
   risk?: RiskAssessment;
+  /** Evaluation of the auto_merge policy at the gate before the pull request. */
+  auto_merge?: { eligible: boolean; held?: string[]; missing?: string[] };
   /** Latest checks gate of the run (gate: checks); stale: the workspace changed since. */
   checks?: { passed: boolean; total: number; failed?: string[]; stale?: boolean };
   verdict?: { step: string; artifact: string; value: string };
@@ -724,6 +742,8 @@ export const api = {
     request<WorkspaceEgress>("GET", `/api/workspaces/${encodeURIComponent(id)}/egress${blockedOnly ? "?blocked=1" : ""}`),
   workspace: (id: string) => request<Workspace>("GET", `/api/workspaces/${encodeURIComponent(id)}`),
   deleteWorkspace: (id: string) => request<void>("DELETE", `/api/workspaces/${encodeURIComponent(id)}`),
+  autoMerge: () => request<AutoMergeState>("GET", "/api/auto-merge"),
+  setAutoMergePaused: (paused: boolean) => request<AutoMergeState>("POST", "/api/auto-merge", { paused }),
   refreshPR: (id: string) => request<Workspace>("POST", `/api/workspaces/${encodeURIComponent(id)}/pr/refresh`),
   risk: (id: string) => request<RiskAssessment>("GET", `/api/workspaces/${encodeURIComponent(id)}/risk`),
   diff: (id: string, patch = true) =>

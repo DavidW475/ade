@@ -136,9 +136,27 @@ func (s *Service) createFor(ctx context.Context, a *store.Approval, timeout time
 	return nil
 }
 
+// DecideByPolicy approves a pending factory gate on behalf of the project's auto_merge policy
+// (M14); reason lists the conditions that held.
+func (s *Service) DecideByPolicy(ctx context.Context, id, reason string) error {
+	a, err := s.opts.Store.GetApproval(ctx, id)
+	if err != nil {
+		return err
+	}
+	if a.Kind != store.ApprovalGate {
+		return apperr.Invalid("approval %s is not a factory gate", id)
+	}
+	_, err = s.finishBy(ctx, id, store.ApprovalApproved, store.DecisionAllow, reason, store.DecidedByPolicy)
+	return err
+}
+
 // finish closes a pending approval and wakes the waiting requests.
 func (s *Service) finish(ctx context.Context, id, status, decision, reason string) (*store.Approval, error) {
-	a, err := s.opts.Store.ResolveApproval(ctx, id, status, decision, reason)
+	return s.finishBy(ctx, id, status, decision, reason, "")
+}
+
+func (s *Service) finishBy(ctx context.Context, id, status, decision, reason, by string) (*store.Approval, error) {
+	a, err := s.opts.Store.ResolveApprovalBy(ctx, id, status, decision, reason, by)
 	if err != nil {
 		return a, err
 	}
@@ -156,7 +174,7 @@ func (s *Service) finish(ctx context.Context, id, status, decision, reason strin
 		w.result = a
 		close(w.done)
 	}
-	s.log.Info("approval decided", "id", id, "status", status, "decision", decision)
+	s.log.Info("approval decided", "id", id, "status", status, "decision", decision, "by", by)
 	return a, nil
 }
 
