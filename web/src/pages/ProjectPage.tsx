@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState, type FormEvent } from "react";
 import { Link, useNavigate, useParams } from "react-router";
 import { api, fetchSession, isBusy, type ProjectConfig, type Workspace } from "../api";
+import { CredentialsPanel } from "../components/credentials";
 import { SessionTable, StartAgent } from "../components/agents";
 import { SandboxBadge, SandboxToggle } from "../components/sandbox";
 import { sandboxDefault, useSandboxInfo } from "../sandbox";
@@ -389,6 +390,10 @@ function MembersPanel({ projectId }: { projectId: string }) {
         </button>
       </form>
       {(set.isError || remove.isError || members.isError) && <Notice tone="bad">{errorMessage(set.error ?? remove.error ?? members.error)}</Notice>}
+      <CredentialsPanel
+        owner={{ kind: "project", id: projectId }}
+        hint="Keys for everybody's agents in this project when they have none of their own. Maintainers set them."
+      />
     </section>
   );
 }

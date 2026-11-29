@@ -171,7 +171,7 @@ func TestMonthlyBudgetBlocksStart(t *testing.T) {
 
 func TestProxyUsageCountsForMeteredSession(t *testing.T) {
 	e := setup(t, "")
-	e.m.opts.Access = func(string, bool) (*adapter.ProviderAccess, bool) { return nil, true }
+	e.m.opts.Access = func(string, bool, Scope) (*adapter.ProviderAccess, bool) { return nil, true }
 	e.fake.Argv = []string{"sh", "-c", `read x; read y; echo '` + costLine(adapter.Cost{TurnUSD: 9, InputTokens: 1}) + `'; echo '{"type":"turn_done"}'; exec cat`}
 	s := e.start(StartRequest{Task: "x", BudgetUSD: new(float64)})
 	waitFor(t, "running", func() bool { v, _ := e.m.Get(e.ctx, s.ID); return v.Live && e.status(s.ID) == store.SessionRunning })

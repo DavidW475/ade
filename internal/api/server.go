@@ -12,6 +12,7 @@ import (
 	"github.com/DavidW475/ade/internal/account"
 	"github.com/DavidW475/ade/internal/agent"
 	"github.com/DavidW475/ade/internal/approval"
+	"github.com/DavidW475/ade/internal/credential"
 	"github.com/DavidW475/ade/internal/factory"
 	"github.com/DavidW475/ade/internal/gateway"
 	"github.com/DavidW475/ade/internal/ide"
@@ -67,6 +68,8 @@ type Options struct {
 	Users    UserStore
 	// Members are the project memberships (optional; without them only admins exist).
 	Members MemberStore
+	// Credentials are the encrypted credentials of users and projects (optional, #142).
+	Credentials *credential.Service
 }
 
 // Remote describes the remote listener: the public host and port of remote.public_url.
@@ -123,6 +126,7 @@ func New(opts Options) *Server {
 	s.routesAutoMerge(mux)
 	s.routesAccounts(mux)
 	s.routesMembers(mux)
+	s.routesCredentials(mux)
 	s.routesTriggers(mux)
 	unknown := func(w http.ResponseWriter, _ *http.Request) {
 		writeError(w, http.StatusNotFound, "unknown API path")

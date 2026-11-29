@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { useNavigate, useParams } from "react-router";
 import { accounts, type Invitation, type User } from "../api";
+import { CredentialsPanel } from "../components/credentials";
 import { Badge, Notice } from "../components/ui";
 import { errorMessage, formatTime } from "../format";
 import { createPasskey, passkeysSupported, getPasskey } from "../passkey";
@@ -156,6 +157,10 @@ export function AccountPage() {
       </div>
       {remove.isError && <Notice tone="bad">{errorMessage(remove.error)}</Notice>}
       <Tokens />
+      <CredentialsPanel
+        owner={{ kind: "me" }}
+        hint="Your own provider keys: your agents and runs use them (in the sandbox the egress proxy inserts them, the agent never sees them). Without one the project's key applies."
+      />
       <div className="sectionhead">
         <h2>Sessions</h2>
         <button type="button" onClick={() => end.mutate(undefined)}>

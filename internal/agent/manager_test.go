@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"syscall"
 	"testing"
 	"time"
@@ -718,5 +719,33 @@ func TestTurnErrorLongTurn(t *testing.T) {
 	}
 	if te != nil {
 		t.Fatalf("TurnError = %+v, want nil (error of an earlier turn)", te)
+	}
+}
+
+func TestCredentialScopeIsTheStartingUser(t *testing.T) {
+	e := setup(t, "")
+	var mu sync.Mutex
+	var got []Scope
+	e.m.opts.AdapterEnv = func(_ string, sc Scope) []string {
+		mu.Lock()
+		got = append(got, sc)
+		mu.Unlock()
+		return nil
+	}
+	s := e.start(StartRequest{Task: "task", CreatedBy: "alice"})
+	if s.CreatedBy != "alice" {
+		t.Fatalf("created_by = %q", s.CreatedBy)
+	}
+	waitFor(t, "process start", func() bool {
+		mu.Lock()
+		defer mu.Unlock()
+		return len(got) == 1
+	})
+	if got[0] != (Scope{ProjectID: e.project.ID, User: "alice"}) {
+		t.Fatalf("scope = %+v", got[0])
+	}
+	waitFor(t, "echo", func() bool { return slices.Contains(messages(e.events(s.ID)), "assistant: echo: task") })
+	if _, err := e.m.Stop(e.ctx, s.ID); err != nil {
+		t.Fatal(err)
 	}
 }

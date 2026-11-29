@@ -1,6 +1,7 @@
 package sandbox
 
 import (
+	"context"
 	"os"
 	"slices"
 	"strings"
@@ -164,8 +165,8 @@ func TestProxyCreateArgs(t *testing.T) {
 }
 
 func TestPolicyFor(t *testing.T) {
-	m := New(Options{DataDir: "/data", Secrets: func() map[string]string { return map[string]string{"anthropic": "sk"} }})
-	p := m.policyFor(Spec{Config: *withDefaults(&Config{})})
+	m := New(Options{DataDir: "/data", Secrets: func(context.Context, string) map[string]string { return map[string]string{"anthropic": "sk"} }})
+	p := m.policyFor(context.Background(), Spec{Config: *withDefaults(&Config{})})
 	if !slices.Contains(p.Allow, "registry.npmjs.org") || !slices.Contains(p.Allow, "api.anthropic.com") || p.Secrets["anthropic"] != "sk" {
 		t.Fatalf("Policy: %+v", p)
 	}
@@ -173,7 +174,7 @@ func TestPolicyFor(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	p2 := m.policyFor(Spec{Config: *c})
+	p2 := m.policyFor(context.Background(), Spec{Config: *c})
 	if !slices.Equal(p2.Allow, []string{"a.example"}) || p2.Ask {
 		t.Fatalf("Policy: %+v", p2)
 	}
@@ -191,11 +192,11 @@ func TestPolicyFor(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	p4 := m.policyFor(Spec{Config: *c, Grants: []string{"a.example", "pypi.org"}})
+	p4 := m.policyFor(context.Background(), Spec{Config: *c, Grants: []string{"a.example", "pypi.org"}})
 	if !slices.Equal(p4.Allow, []string{"a.example", "pypi.org"}) || !p4.Ask || p4.AskWaitSeconds != 120 {
 		t.Fatalf("Policy: %+v", p4)
 	}
-	if policyHash(p4) == policyHash(m.policyFor(Spec{Config: *c})) {
+	if policyHash(p4) == policyHash(m.policyFor(context.Background(), Spec{Config: *c})) {
 		t.Fatal("exception does not change the hash")
 	}
 	if _, err := ParseConfig([]byte("egress:\n  on_blocked: vielleicht\n")); err == nil {

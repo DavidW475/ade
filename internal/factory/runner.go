@@ -230,6 +230,9 @@ type StartRequest struct {
 	TriggerRef    string `json:"-"`
 	Closes        int    `json:"-"`
 	RequireBudget bool   `json:"-"`
+	// CreatedBy is the name of the user who starts the run (set by the API); its roles use
+	// that user's credentials.
+	CreatedBy string `json:"-"`
 }
 
 // Start loads the factory, creates workspace and run and begins with the first step.
@@ -293,10 +296,15 @@ func (r *Runner) Start(ctx context.Context, req StartRequest) (*View, error) {
 	if err != nil {
 		return nil, err
 	}
+	if req.CreatedBy != "" {
+		if err := r.opts.Store.SetCreatedBy(ctx, "workspaces", ws.ID, req.CreatedBy); err != nil {
+			r.log.Warn("record creator", "workspace", ws.ID, "err", err)
+		}
+	}
 	run := &store.Run{
 		ID: project.NewID(), ProjectID: p.ID, WorkspaceID: ws.ID, Factory: f.Name, Source: src,
 		Definition: def, Inputs: inputs, Task: task, Sandbox: ws.Sandbox, Status: store.RunRunning,
-		Trigger: req.Trigger, TriggerRef: req.TriggerRef, Closes: req.Closes,
+		Trigger: req.Trigger, TriggerRef: req.TriggerRef, Closes: req.Closes, CreatedBy: req.CreatedBy,
 	}
 	if f.Budget != nil {
 		run.BudgetUSD, run.MaxDuration = f.Budget.MaxCostUSD, f.Budget.MaxDuration
@@ -811,7 +819,7 @@ func (r *Runner) startRole(ctx context.Context, run *store.Run, f *Factory, st s
 	}
 	sess, err := r.opts.Agents.StartRole(ctx, agent.StartRequest{
 		WorkspaceID: run.WorkspaceID, Adapter: role.Adapter, Task: run.Task, Model: role.Model,
-		PermissionMode: role.PermissionMode, BudgetUSD: budget,
+		PermissionMode: role.PermissionMode, BudgetUSD: budget, CreatedBy: run.CreatedBy,
 	}, agent.RoleStart{Role: st.Role, Prompt: prompt, ReadOnly: role.ReadOnly()})
 	if err != nil {
 		return false, fmt.Errorf("start role %s: %w", st.Role, err)

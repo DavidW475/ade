@@ -86,8 +86,10 @@ type Options struct {
 	ProxyBinary string
 	// ProxyImage is the image of the proxy container (default: Image).
 	ProxyImage string
-	// Secrets returns the API keys per provider for the proxy's secret injection.
-	Secrets func() map[string]string
+	// Secrets returns the API keys per provider for the proxy's secret injection of a
+	// workspace ("" = the host's own credentials). They can differ per workspace: the user
+	// who started its latest session (M15, #142).
+	Secrets func(ctx context.Context, workspace string) map[string]string
 	// MCP returns the remote MCP servers with resolved tokens for the proxy (/m/<name>).
 	MCP func() map[string]proxy.MCPServer
 	// OnEgress receives the proxies' egress events.
@@ -475,7 +477,9 @@ func (m *Manager) Ensure(ctx context.Context, s Spec) error {
 	seen, linked := m.ensure[s.Workspace], m.links[s.Workspace] != nil
 	m.mu.Unlock()
 	if linked && time.Since(seen) < 2*time.Second {
-		return nil
+		// Still send a changed policy right away (e.g. another user's session starts and
+		// brings its own credentials).
+		return m.pushPolicy(ctx, s.Workspace, m.policyFor(ctx, s))
 	}
 
 	// The runtime determines UID and options, also for docker exec (result cached for 30 s).
@@ -510,7 +514,7 @@ func (m *Manager) Ensure(ctx context.Context, s Spec) error {
 	if _, err := m.ensureProxy(ctx, s.Workspace, netCreated); err != nil {
 		return err
 	}
-	if err := m.connectProxy(ctx, s.Workspace, m.policyFor(s)); err != nil {
+	if err := m.connectProxy(ctx, s.Workspace, m.policyFor(ctx, s)); err != nil {
 		return err
 	}
 	created := false

@@ -55,7 +55,7 @@ func setup(t *testing.T, cfg ...sandbox.Config) *env {
 		Docker:  sandboxtest.Docker(),
 		DataDir: dataDir, Image: img, ProxyBinary: proxyBinary(t),
 		Logger:  slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelWarn})),
-		Secrets: func() map[string]string { return map[string]string{"anthropic": testSecret} },
+		Secrets: func(context.Context, string) map[string]string { return map[string]string{"anthropic": testSecret} },
 		OnEgress: func(_ string, evs []proxy.Event) {
 			e.mu.Lock()
 			e.egress = append(e.egress, evs...)

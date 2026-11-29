@@ -40,6 +40,7 @@ Commands:
   user               manage user accounts for the remote listener (add, list, invite, disable)
   run                start a run of a software factory (ade run feature --task "…")
   gc                 remove orphaned sandbox containers
+  credentials        rotate the key of the stored credentials
   install-service    set up and start the daemon as a systemd user service
   uninstall-service  stop and remove the systemd user service
   proxy              egress proxy of the sandbox (the daemon starts it in the container)
@@ -122,6 +123,8 @@ func run(args []string, stdout, stderr io.Writer) error {
 		return cmdRun(rest, stdout, stderr)
 	case "gc":
 		return cmdGC(rest, stdout, stderr)
+	case "credentials":
+		return cmdCredentials(rest, stdout, stderr)
 	case "install-service":
 		return cmdInstallService(rest, stdout, stderr)
 	case "uninstall-service":

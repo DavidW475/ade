@@ -57,6 +57,7 @@ type run struct {
 
 	// Costs and budget (budget.go)
 	projectID    string
+	createdBy    string // user who started the session (credentials)
 	adapter      string
 	model        string // model ID for the price table
 	metered      bool   // the egress proxy measures the usage
@@ -74,7 +75,7 @@ func (m *Manager) launch(sess *store.Session, a adapter.Adapter, ws *store.Works
 	r := &run{
 		m: m, id: sess.ID, workspaceID: ws.ID, caps: a.Capabilities(), sandbox: ws.Sandbox, readOnly: spec.ReadOnly, done: make(chan struct{}), cancel: cancel,
 		status: store.SessionStarting, resumeID: sess.ResumeID, sessionUSD: sess.CostUSD,
-		projectID: ws.ProjectID, adapter: a.Name(), model: spec.Model, turnBaseUSD: sess.CostUSD,
+		projectID: ws.ProjectID, createdBy: sess.CreatedBy, adapter: a.Name(), model: spec.Model, turnBaseUSD: sess.CostUSD,
 		base:      adapter.Tokens{Input: sess.InputTokens, Output: sess.OutputTokens, CacheRead: sess.CacheReadTokens, CacheWrite: sess.CacheWriteTokens},
 		budgetUSD: sess.BudgetUSD, monthlyAllow: sess.MonthlyAllowUSD,
 	}
@@ -145,9 +146,9 @@ func (r *run) execute(ctx context.Context, a adapter.Adapter, ws *store.Workspac
 	var extra []string
 	switch {
 	case r.sandbox && m.opts.SandboxEnv != nil:
-		extra = m.opts.SandboxEnv(a.Name())
+		extra = m.opts.SandboxEnv(a.Name(), r.scope())
 	case !r.sandbox && m.opts.AdapterEnv != nil:
-		extra = m.opts.AdapterEnv(a.Name())
+		extra = m.opts.AdapterEnv(a.Name(), r.scope())
 	}
 	workdir := ws.Path
 	switch {
@@ -165,7 +166,7 @@ func (r *run) execute(ctx context.Context, a adapter.Adapter, ws *store.Workspac
 		workdir, spec.Workdir = snap, snap
 	}
 	if m.opts.Access != nil {
-		access, metered := m.opts.Access(a.Name(), r.sandbox)
+		access, metered := m.opts.Access(a.Name(), r.sandbox, r.scope())
 		spec.Provider = access
 		r.mu.Lock()
 		r.metered = metered
@@ -576,3 +577,6 @@ func (t *tailWriter) String() string {
 	defer t.mu.Unlock()
 	return string(t.buf)
 }
+
+// scope says whose credentials the session uses.
+func (r *run) scope() Scope { return Scope{ProjectID: r.projectID, User: r.createdBy} }

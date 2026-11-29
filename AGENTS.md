@@ -47,6 +47,7 @@ configuration with a different port and data directory (see
 | `internal/factory/` | Software factory: definitions (`.ade/factories`, templates from `examples/factories`), runner (runs, gates, artifacts, loops, parallel steps, resuming after restart), conditions and schemas |
 | `internal/trigger/` | Triggers for runs: issues with a label (polling through `internal/scm`), schedule |
 | `internal/account/` | User accounts: users, invitations, passkeys (WebAuthn, `accounttest` = software authenticator for tests), persistent sessions |
+| `internal/credential/` | Credentials of users and projects: AES-GCM at rest (`credentials.key`), key rotation, resolution user → project |
 | `internal/tlscert/` | Self-signed CA and certificate for the remote listener |
 | `internal/risk/` | Risk assessment of a diff: rules, path classes from `risk` in `project.yaml`, levels (`risk.json`) |
 | `internal/scm/` | SCM providers (GitHub via `gh`, later Azure DevOps): pull requests, issues, comments; detection from the remote URL |

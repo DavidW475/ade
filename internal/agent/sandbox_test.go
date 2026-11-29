@@ -33,8 +33,8 @@ func TestSandboxAgentSession(t *testing.T) {
 	e := sandboxSetup(t, "setup:\n  - echo setup-in-container > setup.txt; id -u >> setup.txt\n")
 	e.fake.Argv = []string{"sh", "-c", `echo "$ADE_SESSION_ID $(pwd) $HOME" > work.txt; test -e /etc/hostname && hostname >> work.txt; echo "env:${SBX:-} ${HOSTKEY:-}" >> work.txt; exec cat`}
 	// Real keys (AdapterEnv) stay out; in the sandbox SandboxEnv applies (M6).
-	e.m.opts.AdapterEnv = func(string) []string { return []string{"HOSTKEY=secret"} }
-	e.m.opts.SandboxEnv = func(string) []string { return []string{"SBX=proxy"} }
+	e.m.opts.AdapterEnv = func(string, Scope) []string { return []string{"HOSTKEY=secret"} }
+	e.m.opts.SandboxEnv = func(string, Scope) []string { return []string{"SBX=proxy"} }
 	s := e.start(StartRequest{Task: "work in the container"})
 	w, err := e.ws.Get(e.ctx, s.WorkspaceID)
 	if err != nil {

@@ -65,6 +65,9 @@ type Remote struct {
 	// accepted Host (plus ws-<id>.<host> for IDEs).
 	PublicURL string `yaml:"public_url"`
 	TLS       TLS    `yaml:"tls"`
+	// ShareHostCredentials: sessions of users fall back to the host's provider credentials
+	// if neither the user nor the project has one (M15, #142).
+	ShareHostCredentials bool `yaml:"share_host_credentials"`
 }
 
 // TLS names the certificate of the remote listener.

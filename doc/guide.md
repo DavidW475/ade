@@ -150,6 +150,16 @@ create tokens on the **Account** page (`read` only reads, `write` has your permi
 them as `Authorization: Bearer ade_pat_…`. `ade start`, `stop`, `restart` and the service
 commands always mean the local daemon.
 
+### Your own credentials
+
+With user accounts, everybody's agents use **their own** provider keys: set them on the
+**Account** page under *Credentials* (Anthropic API key or `claude setup-token`, OpenAI key).
+Maintainers can set a key for the whole project in the project's *Members* panel; it applies to
+everybody without an own key. The keys in `config.yaml` (`providers`) are only used for the
+machine's owner and for triggers, unless `remote.share_host_credentials: true`. ADE stores the
+keys encrypted (key file `data_dir/credentials.key`; `ade credentials rotate-key` replaces it) and
+never shows them again.
+
 ### Updating
 
 Run the install script again (or download the new archive), then restart the daemon; with the

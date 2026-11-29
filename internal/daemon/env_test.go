@@ -1,6 +1,7 @@
 package daemon
 
 import (
+	"context"
 	"io"
 	"log/slog"
 	"os"
@@ -9,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/DavidW475/ade/internal/agent"
 	"github.com/DavidW475/ade/internal/config"
 	"github.com/DavidW475/ade/internal/sandbox"
 )
@@ -22,13 +24,18 @@ func oauthConfig(t *testing.T) *config.Config {
 	return &config.Config{Providers: map[string]config.Provider{"anthropic": {OAuthToken: "file:" + token}}}
 }
 
+// hostCreds resolves only the host's credentials (no credential store).
+func hostCreds(cfg *config.Config, log *slog.Logger) *providerCreds {
+	return &providerCreds{cfg: cfg, log: log}
+}
+
 func TestOAuthTokenLocal(t *testing.T) {
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
-	env := adapterEnv(oauthConfig(t), log)("claude")
+	env := hostCreds(oauthConfig(t), log).adapterEnv()("claude", agent.Scope{})
 	if !slices.Equal(env, []string{"CLAUDE_CODE_OAUTH_TOKEN=sk-ant-oat01-secret"}) {
 		t.Fatalf("claude env = %q", env)
 	}
-	if env := adapterEnv(oauthConfig(t), log)("codex"); env != nil {
+	if env := hostCreds(oauthConfig(t), log).adapterEnv()("codex", agent.Scope{}); env != nil {
 		t.Fatalf("codex env = %q", env)
 	}
 }
@@ -37,7 +44,8 @@ func TestOAuthTokenSandbox(t *testing.T) {
 	cfg := oauthConfig(t)
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
 
-	env := sandboxAdapterEnv(cfg)("claude")
+	pc := hostCreds(cfg, log)
+	env := pc.sandboxAdapterEnv()("claude", agent.Scope{})
 	want := []string{
 		"ANTHROPIC_BASE_URL=" + sandbox.ProviderBaseURL("anthropic"),
 		"CLAUDE_CODE_OAUTH_TOKEN=" + KeyPlaceholder,
@@ -53,10 +61,10 @@ func TestOAuthTokenSandbox(t *testing.T) {
 		}
 	}
 
-	if s := sandboxSecrets(cfg, log)(); s["anthropic"] != "sk-ant-oat01-secret" {
+	if s := pc.sandboxSecrets()(context.Background(), ""); s["anthropic"] != "sk-ant-oat01-secret" {
 		t.Fatalf("proxy secrets = %v", s)
 	}
-	if _, ok := providerAccess(cfg)("claude", true); !ok {
+	if _, ok := pc.providerAccess()("claude", true, agent.Scope{}); !ok {
 		t.Fatal("providerAccess: proxy does not count usage for an OAuth token")
 	}
 }
@@ -64,7 +72,7 @@ func TestOAuthTokenSandbox(t *testing.T) {
 func TestAPIKeySandboxUnchanged(t *testing.T) {
 	t.Setenv("ADE_TEST_ANTHROPIC", "sk-ant-api03-x")
 	cfg := &config.Config{Providers: map[string]config.Provider{"anthropic": {APIKey: "env:ADE_TEST_ANTHROPIC"}}}
-	env := sandboxAdapterEnv(cfg)("claude")
+	env := hostCreds(cfg, slog.New(slog.DiscardHandler)).sandboxAdapterEnv()("claude", agent.Scope{})
 	if !slices.Contains(env, "ANTHROPIC_API_KEY="+KeyPlaceholder) || slices.ContainsFunc(env, func(e string) bool { return strings.HasPrefix(e, "CLAUDE_CODE_OAUTH_TOKEN=") }) {
 		t.Fatalf("sandbox env = %q", env)
 	}

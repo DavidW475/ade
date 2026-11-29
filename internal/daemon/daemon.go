@@ -29,6 +29,7 @@ import (
 	"github.com/DavidW475/ade/internal/apperr"
 	"github.com/DavidW475/ade/internal/approval"
 	"github.com/DavidW475/ade/internal/config"
+	"github.com/DavidW475/ade/internal/credential"
 	"github.com/DavidW475/ade/internal/factory"
 	"github.com/DavidW475/ade/internal/ide"
 	"github.com/DavidW475/ade/internal/project"
@@ -71,7 +72,12 @@ func Run(ctx context.Context, cfg *config.Config, version string, log *slog.Logg
 	}
 	defer workspaces.Close()
 
-	sb := newSandbox(cfg, version, log)
+	creds, err := credential.Open(cfg.DataDir, st)
+	if err != nil {
+		return err
+	}
+	pcreds := &providerCreds{cfg: cfg, svc: creds, st: st, log: log}
+	sb := newSandbox(cfg, version, pcreds.sandboxSecrets(), log)
 	var agents *agent.Manager
 	sb.SetEgressSink(func(ws string, evs []proxy.Event) {
 		storeEgress(st, log, ws, evs)
@@ -122,10 +128,10 @@ func Run(ctx context.Context, cfg *config.Config, version string, log *slog.Logg
 		DataDir:        cfg.DataDir,
 		Logger:         log,
 		DefaultAdapter: cfg.Defaults.Adapter,
-		AdapterEnv:     adapterEnv(cfg, log),
-		SandboxEnv:     sandboxAdapterEnv(cfg),
+		AdapterEnv:     pcreds.adapterEnv(),
+		SandboxEnv:     pcreds.sandboxAdapterEnv(),
 		Hooks:          newHooks(cfg, approvals, sb.HookAvailable(), log),
-		Access:         providerAccess(cfg),
+		Access:         pcreds.providerAccess(),
 		MCP:            agentMCP(cfg, log),
 		Catalog:        provider.NewCatalog(cfg),
 		Budgets:        approvals,
@@ -220,26 +226,27 @@ func Run(ctx context.Context, cfg *config.Config, version string, log *slog.Logg
 		go cleanupAccounts(ctx, accounts, log)
 	}
 	handler := api.New(api.Options{
-		Version:    version,
-		Port:       cfg.Port(),
-		Store:      st,
-		Auth:       api.NewAuth(secret),
-		Logger:     log,
-		Projects:   projects,
-		Workspaces: workspaces,
-		Agents:     agents,
-		IDE:        ides,
-		Sandbox:    sb,
-		Egress:     st,
-		Approvals:  approvals,
-		Usage:      st,
-		Runs:       runs,
-		Triggers:   triggers,
-		AutoMerge:  autoMergeSettings{cfg: cfg, st: st},
-		Remote:     remote,
-		Accounts:   accounts,
-		Users:      st,
-		Members:    st,
+		Version:     version,
+		Port:        cfg.Port(),
+		Store:       st,
+		Auth:        api.NewAuth(secret),
+		Logger:      log,
+		Projects:    projects,
+		Workspaces:  workspaces,
+		Agents:      agents,
+		IDE:         ides,
+		Sandbox:     sb,
+		Egress:      st,
+		Approvals:   approvals,
+		Usage:       st,
+		Runs:        runs,
+		Triggers:    triggers,
+		AutoMerge:   autoMergeSettings{cfg: cfg, st: st},
+		Remote:      remote,
+		Accounts:    accounts,
+		Users:       st,
+		Members:     st,
+		Credentials: creds,
 		// Like the manager: without configuration claude applies.
 		DefaultAdapter: defaultAdapter(cfg),
 	})
@@ -375,37 +382,6 @@ func defaultAdapter(cfg *config.Config) string {
 	return "claude"
 }
 
-// adapterEnv passes API keys or OAuth tokens from the configuration to the matching adapters.
-// Without an entry the CLI uses its own login (ADR-010). Only applies to agents without a sandbox.
-func adapterEnv(cfg *config.Config, log *slog.Logger) func(string) []string {
-	keys := map[string]struct{ provider, env, oauthEnv string }{
-		"claude": {"anthropic", "ANTHROPIC_API_KEY", OAuthTokenEnv},
-		"codex":  {"openai", "CODEX_API_KEY", ""},
-	}
-	return func(name string) []string {
-		k, ok := keys[name]
-		if !ok {
-			return nil
-		}
-		p, ok := cfg.Providers[k.provider]
-		if !ok || !p.Configured() {
-			return nil
-		}
-		v, oauth, err := p.ResolveSecret()
-		if err != nil {
-			log.Warn("credential cannot be resolved, the CLI uses its own login", "provider", k.provider, "err", err)
-			return nil
-		}
-		if oauth {
-			if k.oauthEnv == "" {
-				return nil
-			}
-			return []string{k.oauthEnv + "=" + v}
-		}
-		return []string{k.env + "=" + v}
-	}
-}
-
 // OAuthTokenEnv is the variable from which Claude Code reads a subscription token
 // (`claude setup-token`).
 const OAuthTokenEnv = "CLAUDE_CODE_OAUTH_TOKEN" //nolint:gosec // G101: name, not a secret
@@ -420,27 +396,6 @@ var injectedProviders = map[string]struct{ baseURL, key string }{
 
 // openAIBaseURL is the base URL of the OpenAI API through the egress proxy.
 var openAIBaseURL = sandbox.ProviderBaseURL(provider.OpenAI) + "/v1"
-
-// providerAccess determines for an adapter whether the proxy inserts the key in the sandbox
-// (then it also measures the usage) and which base URL the CLI needs as an argument.
-func providerAccess(cfg *config.Config) func(string, bool) (*adapter.ProviderAccess, bool) {
-	return func(name string, sandboxed bool) (*adapter.ProviderAccess, bool) {
-		prov := provider.ForAdapter(name)
-		if !sandboxed || prov == "" {
-			return nil, false
-		}
-		if p, ok := cfg.Providers[prov]; !ok || !p.Configured() {
-			return nil, false
-		}
-		if _, ok := injectedProviders[prov]; !ok {
-			return nil, false
-		}
-		if name == "codex" {
-			return &adapter.ProviderAccess{BaseURL: openAIBaseURL, KeyEnv: injectedProviders[prov].key}, true
-		}
-		return nil, true
-	}
-}
 
 // proxyUsage gets the token usage from egress events.
 func proxyUsage(evs []proxy.Event) []agent.ProxyUsage {
@@ -461,60 +416,12 @@ func proxyUsage(evs []proxy.Event) []agent.ProxyUsage {
 // KeyPlaceholder is in the container instead of an API key; the proxy replaces it.
 const KeyPlaceholder = "ade-proxy-injects-the-key"
 
-// sandboxSecrets returns the resolved API keys or OAuth tokens for the proxies (secret
-// injection). The proxy recognizes OAuth tokens by their prefix.
-func sandboxSecrets(cfg *config.Config, log *slog.Logger) func() map[string]string {
-	return func() map[string]string {
-		out := map[string]string{}
-		for name := range injectedProviders {
-			p, ok := cfg.Providers[name]
-			if !ok || !p.Configured() {
-				continue
-			}
-			v, oauth, err := p.ResolveSecret()
-			if err != nil {
-				log.Warn("credential cannot be resolved", "provider", name, "err", err)
-				continue
-			}
-			if oauth && !proxy.IsOAuthToken(name, v) {
-				log.Warn("oauth_token does not look like a token from `claude setup-token` (sk-ant-oat…), the proxy sends it as an API key", "provider", name)
-			}
-			out[name] = v
-		}
-		return out
-	}
-}
-
-// sandboxAdapterEnv returns the environment for agents in the sandbox: for every provider with
-// a configured key or OAuth token the base URL points to the proxy, the credential is only a
-// placeholder. Without one the CLI uses its own login through the allowlist (preset anthropic).
-func sandboxAdapterEnv(cfg *config.Config) func(string) []string {
-	return func(string) []string {
-		var env []string
-		for name, v := range injectedProviders {
-			if p, ok := cfg.Providers[name]; ok && p.Configured() {
-				keyEnv := v.key
-				if p.OAuthToken != "" && name == "anthropic" {
-					// Claude Code then authenticates like with a subscription (Bearer, oauth beta).
-					keyEnv = OAuthTokenEnv
-				}
-				env = append(env, v.baseURL+"="+sandbox.ProviderBaseURL(name), keyEnv+"="+KeyPlaceholder)
-				if name == "anthropic" {
-					// Telemetry and the like would otherwise go to Anthropic directly with the placeholder.
-					env = append(env, "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1")
-				}
-			}
-		}
-		return env
-	}
-}
-
-func newSandbox(cfg *config.Config, version string, log *slog.Logger) *sandbox.Manager {
+func newSandbox(cfg *config.Config, version string, secrets func(context.Context, string) map[string]string, log *slog.Logger) *sandbox.Manager {
 	image := cfg.Sandbox.Image
 	if image == "" {
 		image = sandbox.DefaultImage(version)
 	}
-	opts := sandbox.Options{Docker: cfg.Sandbox.Docker, DataDir: cfg.DataDir, Image: image, Logger: log, Secrets: sandboxSecrets(cfg, log), MCP: proxyMCP(cfg, log)}
+	opts := sandbox.Options{Docker: cfg.Sandbox.Docker, DataDir: cfg.DataDir, Image: image, Logger: log, Secrets: secrets, MCP: proxyMCP(cfg, log)}
 	if exe, err := os.Executable(); err == nil {
 		if bin, err := sandbox.InstallProxyBinary(exe, filepath.Join(cfg.DataDir, "sandbox")); err == nil {
 			opts.ProxyBinary = bin
@@ -651,7 +558,7 @@ func GC(ctx context.Context, cfg *config.Config, version string, dryRun bool, lo
 		return nil, err
 	}
 	defer func() { _ = st.Close() }()
-	return newSandbox(cfg, version, log).GC(ctx, knownWorkspace(st), dryRun)
+	return newSandbox(cfg, version, nil, log).GC(ctx, knownWorkspace(st), dryRun)
 }
 
 // mcpTokenEnv is the environment variable with the token of an MCP server (locally).
@@ -738,4 +645,27 @@ func (a autoMergeSettings) check(ctx context.Context) error {
 		return errors.New("auto-merge is paused in the dashboard")
 	}
 	return nil
+}
+
+// RotateCredentialKey re-encrypts the stored credentials with a new key while the daemon is
+// not running (otherwise POST /api/credentials/rotate-key).
+func RotateCredentialKey(ctx context.Context, cfg *config.Config) (int, error) {
+	if err := os.MkdirAll(cfg.DataDir, 0o700); err != nil {
+		return 0, err
+	}
+	lock, err := acquireLock(cfg.LockPath())
+	if err != nil {
+		return 0, err
+	}
+	defer lock.release()
+	st, err := store.Open(ctx, cfg.DBPath())
+	if err != nil {
+		return 0, err
+	}
+	defer func() { _ = st.Close() }()
+	svc, err := credential.Open(cfg.DataDir, st)
+	if err != nil {
+		return 0, err
+	}
+	return svc.RotateKey(ctx)
 }

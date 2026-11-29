@@ -90,12 +90,17 @@ func (s *Server) handleStartAgent(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	if u := PrincipalOf(r).User; u != nil {
+		req.CreatedBy = u.Name
+	}
 	sess, err := s.opts.Agents.Start(r.Context(), req)
 	if err != nil {
 		s.writeAppError(w, err)
 		return
 	}
-	s.createdBy(r, "sessions", sess.ID)
+	if req.WorkspaceID == "" {
+		s.createdBy(r, "workspaces", sess.WorkspaceID)
+	}
 	v, err := s.opts.Agents.Get(r.Context(), sess.ID)
 	if err != nil {
 		s.writeAppError(w, err)

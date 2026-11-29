@@ -839,6 +839,33 @@ export interface ApiToken {
   last_used_at?: string;
 }
 
+export interface CredentialInfo {
+  name: string;
+  updated_at: string;
+  updated_by?: string;
+  /** Last four characters of the value. */
+  hint: string;
+}
+
+export interface CredentialList {
+  names: string[];
+  credentials: CredentialInfo[];
+}
+
+/** Path of a credential list: the user's own ("me") or a project's. */
+export type CredentialOwner = { kind: "me" } | { kind: "project"; id: string };
+
+function credentialBase(o: CredentialOwner) {
+  return o.kind === "me" ? "/api/me/credentials" : `/api/projects/${encodeURIComponent(o.id)}/credentials`;
+}
+
+export const credentials = {
+  list: (o: CredentialOwner) => request<CredentialList>("GET", credentialBase(o)),
+  set: (o: CredentialOwner, name: string, value: string) =>
+    request<CredentialList>("PUT", `${credentialBase(o)}/${encodeURIComponent(name)}`, { value }),
+  remove: (o: CredentialOwner, name: string) => request<void>("DELETE", `${credentialBase(o)}/${encodeURIComponent(name)}`),
+};
+
 export interface Invitation {
   user: User;
   token: string;
