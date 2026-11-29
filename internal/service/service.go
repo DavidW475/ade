@@ -41,6 +41,8 @@ type Manager struct {
 	LogPath string
 	// Path is the PATH of the service.
 	Path string
+	// Role is passed to ade serve (--role, e.g. node; '' = from the configuration).
+	Role string
 	// Run runs systemctl (default: real systemctl).
 	Run Runner
 }
@@ -97,7 +99,11 @@ func (m *Manager) Unit() string {
 	b.WriteString("Description=ADE – control center for AI agents\n")
 	b.WriteString("\n[Service]\n")
 	b.WriteString("Type=simple\n")
-	fmt.Fprintf(&b, "ExecStart=%s serve --config %s\n", quote(m.Exe), quote(m.ConfigPath))
+	role := ""
+	if m.Role != "" {
+		role = " --role " + quote(m.Role)
+	}
+	fmt.Fprintf(&b, "ExecStart=%s serve --config %s%s\n", quote(m.Exe), quote(m.ConfigPath), role)
 	if m.Path != "" {
 		// In Environment= systemd replaces no variables, only specifiers.
 		fmt.Fprintf(&b, "Environment=%s\n", quoteEnv("PATH="+m.Path))

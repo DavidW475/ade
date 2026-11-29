@@ -6,6 +6,14 @@ section of each version as release notes.
 
 ## [Unreleased]
 
+### Added
+
+- **Nodes (multi-host, preview)** (#147, ADR-047/048): another machine can enroll at a hub
+  (`ade node token` on the hub, `ade node enroll <hub-url> --token …` and `ade serve --role node`
+  on the node). It connects outwards with a client certificate, checks the hub against the key in
+  the token, and reports its capabilities and load; `ade node list|drain|revoke` on the hub.
+  Configuration: `role`, `hub.listen`, `hub.public_url`, `node.labels`, `node.max_sessions`.
+
 ## [0.8.0] – 2026-11-29
 
 ### Added

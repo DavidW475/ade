@@ -151,13 +151,14 @@ registries, attacks on the kernel or the container runtime itself (zero-days).
 
 ### 4.8 Hub and nodes (M16, design: [multi-host.md](multi-host.md#9-security), ADR-047)
 
-Planned; the countermeasures are requirements for #147–#151.
+Enrollment, connection, drain and revoke exist since #147 (`internal/cluster`); the rest are
+requirements for #148–#151.
 
 | Attack | Countermeasure | Residual risk |
 |---|---|---|
 | Compromised node | Credentials only for the sessions placed on it, in memory, for their duration; no access to other nodes (nodes never connect to each other); every node action recorded in the audit log; certificate revocation; labels keep sensitive projects on dedicated nodes | It reads the code and the credentials of the sessions running on it |
-| Fake node joins | Single-use, short-lived enrollment tokens from an admin; client certificates from a node CA separate from the TLS CA; revocation checked on every connect | A leaked token within its 15 minutes |
-| Fake hub (node talks to an attacker) | The node pins the hub's certificate at join and refuses others | Join over an untrusted network without checking the fingerprint |
+| Fake node joins | Single-use, 15-minute enrollment tokens from an admin, stored hashed; at most 10 failed enrollments per IP and minute; client certificates from a node CA separate from the TLS CA, identity only from the hub-issued subject; only the latest serial of a node is accepted; revocation checked on every connect | A leaked token within its 15 minutes |
+| Fake hub (node talks to an attacker) | The token carries the pin of the hub's key: the node checks it before sending the token and on every connection (or accepts a publicly valid certificate for the hub's name) | Whoever gets a token and controls the network can't impersonate the hub without its key |
 | Network attacker between hub and node | TLS ≥ 1.2 with mTLS; the node listens on no port | – |
 | Node exhausts the hub (events, streams) | Flow control per stream, limits on message size and buffered events | – |
 

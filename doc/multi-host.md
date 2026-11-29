@@ -81,8 +81,10 @@ sessions, unsent events, the workspaces it holds).
 
 ## 4. Connection
 
-- The node dials `wss://<hub>/node/connect` (the remote listener, ADR-034) with a **client
-  certificate** (mTLS). One long-lived connection per node.
+- The node dials `wss://<hub>:<hub.listen>/node/connect` with a **client certificate** (mTLS).
+  The hub has its own listener for nodes (`hub.listen`, ADR-048) with the remote listener's TLS
+  certificate: it asks for client certificates of the node CA, which a browser-facing listener
+  shouldn't do. One long-lived connection per node.
 - **Multiplexing:** frames `{stream, type, payload}` over the WebSocket; stream 0 is control
   (hello, heartbeat, capabilities); every RPC and every byte stream (events, PTY, IDE, setup
   output) gets its own stream ID with credit-based flow control, so a busy IDE doesn't stall
@@ -99,14 +101,21 @@ sessions, unsent events, the workspaces it holds).
 
 ## 5. Enrollment and identity (#147)
 
-- An admin creates an enrollment token on the hub (`ade node add <name>` / dashboard): single
-  use, 15 minutes, shown once.
-- On the node: `ade node join https://hub --token …` creates a key pair, sends a CSR with the
-  token; the hub's node CA (separate from the TLS CA of the remote listener) signs a client
-  certificate (`CN=node:<id>`, 90 days, renewed over the connection). The node pins the hub's
-  certificate (or CA) received at join.
-- The hub stores nodes (`nodes`: id, name, labels, cert fingerprint, state, last seen,
-  capabilities). Disabling a node revokes its certificate (checked on every connect).
+- An admin creates an enrollment token on the hub (`ade node token [--name …]`, API
+  `POST /api/nodes/tokens`): single use, 15 minutes, shown once. The token contains the pin (SHA-256
+  of the public key) of the hub listener's certificate: `ade_node_<secret>.<pin>`.
+- On the node: `ade node enroll https://hub:7444 --token …` checks that the hub's certificate
+  has the pinned key (or is publicly valid for its name) **before** it sends the token, creates a
+  key pair and sends a CSR; the hub's node CA (`data_dir/nodes-ca`, separate from the TLS CA of
+  the remote listener) signs a client certificate (`CN=node:<id>`, 90 days). The node keeps key,
+  certificate and the pin in `data_dir/node` (0600). Renewal over the connection follows.
+- The hub stores nodes (`nodes`: id, name, state, the serial of the one accepted certificate,
+  capabilities, last seen). `ade node revoke` refuses the certificate on every connect and ends
+  the connection; `ade node drain` marks a node for no new work.
+- Implemented in #147 (`internal/cluster`): enrollment, the connection with hello (capabilities)
+  and heartbeats (load), offline after three missed heartbeats, reconnect with backoff, drain and
+  revoke. The connection carries JSON control messages for now; the multiplexed streams come with
+  the first RPCs (#148).
 
 ## 6. Workspaces, sessions, IDE, delivery
 

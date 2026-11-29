@@ -39,6 +39,7 @@ Commands:
   login, logout      sign in to a remote ADE with an API token (ade login <url>)
   context            switch between the local daemon and remote ADEs
   user               manage user accounts for the remote listener (add, list, invite, disable)
+  node               multi-host: enroll this machine as a node, or manage the nodes of a hub
   run                start a run of a software factory (ade run feature --task "…")
   gc                 remove orphaned sandbox containers
   credentials        rotate the key of the stored credentials
@@ -116,6 +117,8 @@ func run(args []string, stdout, stderr io.Writer) error {
 		return cmdProject(rest, stdout, stderr)
 	case "user":
 		return cmdUser(rest, stdout, stderr)
+	case "node":
+		return cmdNode(rest, stdout, stderr)
 	case "login":
 		return cmdLogin(rest, stdout, stderr)
 	case "logout":
@@ -174,9 +177,17 @@ func cmdServe(args []string, stderr io.Writer) error {
 	fs := flag.NewFlagSet("serve", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	debug := fs.Bool("debug", false, "verbose logging")
+	role := fs.String("role", "", "all or node (default: role in config.yaml)")
 	cfg, cfgPath, err := loadConfig(fs, args)
 	if err != nil {
 		return err
+	}
+	switch *role {
+	case "":
+	case config.RoleAll, config.RoleNode:
+		cfg.Role = *role
+	default:
+		return usageError{"--role: all or node"}
 	}
 	level := slog.LevelInfo
 	if *debug {
@@ -186,6 +197,9 @@ func cmdServe(args []string, stderr io.Writer) error {
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+	if cfg.IsNode() {
+		return daemon.RunNode(ctx, cfg, version, log)
+	}
 	return daemon.Run(ctx, cfg, cfgPath, version, log)
 }
 

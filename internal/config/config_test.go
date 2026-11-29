@@ -111,6 +111,23 @@ func TestLoadOIDC(t *testing.T) {
 	}
 }
 
+func TestLoadHubAndNode(t *testing.T) {
+	home := setHome(t)
+	path := filepath.Join(home, "config.yaml")
+	writeFile(t, path, oidcRemote+"hub: { listen: 0.0.0.0:7444 }\n")
+	c, err := Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.HubURL() != "https://ade.example.lan:7444" || c.IsNode() {
+		t.Errorf("hub url %q, node %v", c.HubURL(), c.IsNode())
+	}
+	writeFile(t, path, "role: node\nnode: { labels: [gpu], max_sessions: 4 }\n")
+	if c, err = Load(path); err != nil || !c.IsNode() || c.Node.MaxSessions != 4 || c.HubURL() != "" {
+		t.Errorf("node config %+v, %v", c, err)
+	}
+}
+
 func TestLoadRejectsInvalid(t *testing.T) {
 	cases := map[string]string{
 		"not-loopback":       "listen: 0.0.0.0:7000\n",
@@ -145,6 +162,13 @@ func TestLoadRejectsInvalid(t *testing.T) {
 		"mcp-header-newline": "mcp:\n  gh: { url: https://example.com/mcp, headers: { X-A: \"a\\nb\" } }\n",
 		"mcp-header-many":    "mcp:\n  gh:\n    url: https://example.com/mcp\n    headers:\n" + strings.Repeat("      X-H: x\n", 0) + manyHeaders(21),
 		"mcp-plain-token":    "mcp:\n  gh: { url: https://example.com/mcp, token: ghp_abc }\n",
+		"role-unknown":       "role: hub\n",
+		"hub-no-remote":      "hub: { listen: 0.0.0.0:7444 }\n",
+		"hub-same-port":      oidcRemote + "hub: { listen: 0.0.0.0:7443 }\n",
+		"hub-on-node":        oidcRemote + "role: node\nhub: { listen: 0.0.0.0:7444 }\n",
+		"hub-http-url":       oidcRemote + "hub: { listen: 0.0.0.0:7444, public_url: http://x }\n",
+		"node-label":         "node: { labels: [\"a b\"] }\n",
+		"node-sessions":      "node: { max_sessions: -1 }\n",
 		"oidc-no-remote":     "auth:\n  oidc: { issuer: https://id.example.com, client_id: ade }\n",
 		"oidc-http":          oidcRemote + "auth:\n  oidc: { issuer: http://id.example.com, client_id: ade }\n",
 		"oidc-no-client":     oidcRemote + "auth:\n  oidc: { issuer: https://id.example.com }\n",

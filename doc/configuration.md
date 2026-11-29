@@ -67,6 +67,11 @@ Global settings of the daemon. Changes take effect after a restart of the daemon
 | `sandbox.docker` | path | `docker` from `PATH` | Container CLI. Rootless Docker and `podman` work too; ADE detects the runtime ([sandbox.md](sandbox.md#6-container-runtimes)). |
 | `approvals.timeout` | duration | `10m` | How long an approval request waits for a decision in the dashboard before it counts as denied (`10s`–`2h`). |
 | `audit.retention` | duration | `8760h` (1 year) | How long the audit log keeps its entries (at least `24h`); older ones are deleted daily. |
+| `role` | string | `all` | `all`: this daemon does everything (default). `node`: this machine runs work for a hub (multi-host, [multi-host.md](multi-host.md)); enroll it first with `ade node enroll`. Also `ade serve --role node`. |
+| `hub.listen` | string | – (no nodes) | Address of the listener nodes connect to, e.g. `0.0.0.0:7444`. Needs `remote` (it uses the remote listener's TLS certificate); nodes present client certificates from the hub's node CA (`data_dir/nodes-ca`). |
+| `hub.public_url` | string | `https://<remote host>:<port of hub.listen>` | How nodes reach the hub listener (shown in `ade node token`). |
+| `node.labels` | list | – | Labels of this node for placement, e.g. `[gpu, big]` (reported to the hub). |
+| `node.max_sessions` | number | `0` (no limit) | Agent sessions this node runs at the same time (reported to the hub). |
 
 Example:
 
