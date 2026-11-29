@@ -54,6 +54,7 @@ type Service struct {
 
 	mu         sync.Mutex
 	ceremonies map[string]*ceremony
+	cliLogins  map[string]*cliLogin // pending `ade login` by device code
 }
 
 // ceremony is a running registration or login (WebAuthn challenge).

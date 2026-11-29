@@ -111,6 +111,11 @@ var routePerms = map[string]routePerm{
 	"DELETE /api/me/sessions":      {permLogin, noScope},
 	"DELETE /api/me/sessions/{id}": {permLogin, noScope},
 	"GET /api/adapters":            {permLogin, noScope},
+	"GET /api/me/tokens":           {permLogin, noScope},
+	"POST /api/me/tokens":          {permLogin, noScope},
+	"DELETE /api/me/tokens/{id}":   {permLogin, noScope},
+	"GET /api/cli-login/{code}":    {permLogin, noScope},
+	"POST /api/cli-login/{code}":   {permLogin, noScope},
 	"GET /api/sandbox":             {permLogin, noScope},
 
 	"GET /api/users":                  {permAdmin, noScope},
@@ -257,6 +262,11 @@ func (s *Server) authorize(w http.ResponseWriter, r *http.Request, p Principal) 
 	if !found {
 		s.opts.Logger.Error("route without permission", "pattern", r.Pattern)
 		writeError(w, http.StatusInternalServerError, "route without a permission – this is a bug")
+		return r, false
+	}
+	// Read tokens only read.
+	if p.Scope == store.ScopeRead && (rp.perm > permRead || (r.Method != http.MethodGet && r.Method != http.MethodHead)) {
+		writeError(w, http.StatusForbidden, "this API token may only read")
 		return r, false
 	}
 	a, err := s.accessOf(r.Context(), p)

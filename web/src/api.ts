@@ -830,6 +830,15 @@ export interface Me {
   accounts: boolean;
 }
 
+export interface ApiToken {
+  id: string;
+  name: string;
+  scope: "read" | "write";
+  created_at: string;
+  expires_at?: string;
+  last_used_at?: string;
+}
+
 export interface Invitation {
   user: User;
   token: string;
@@ -847,6 +856,12 @@ export const accounts = {
   endSession: (id?: string) => request<void>("DELETE", id ? `/api/me/sessions/${encodeURIComponent(id)}` : "/api/me/sessions"),
   removePasskey: (id: string) => request<void>("DELETE", `/api/me/passkeys/${encodeURIComponent(id)}`),
   inviteMe: () => request<Invitation>("POST", "/api/me/invitation"),
+  tokens: () => request<ApiToken[]>("GET", "/api/me/tokens"),
+  createToken: (name: string, scope: string, days: number) =>
+    request<{ token: string; info: ApiToken }>("POST", "/api/me/tokens", { name, scope, days }),
+  revokeToken: (id: string) => request<void>("DELETE", `/api/me/tokens/${encodeURIComponent(id)}`),
+  cliLogin: (code: string) => request<{ name: string }>("GET", `/api/cli-login/${encodeURIComponent(code)}`),
+  approveCLILogin: (code: string) => request<void>("POST", `/api/cli-login/${encodeURIComponent(code)}`),
   users: () => request<User[]>("GET", "/api/users"),
   createUser: (name: string, role: string, display_name?: string) => request<Invitation>("POST", "/api/users", { name, role, display_name }),
   updateUser: (id: string, u: { role?: string; disabled?: boolean }) => request<User>("PATCH", `/api/users/${encodeURIComponent(id)}`, u),

@@ -249,15 +249,20 @@ func Run(ctx context.Context, cfg *config.Config, version string, log *slog.Logg
 		ErrorLog:          slog.NewLogLogger(log.Handler(), slog.LevelWarn),
 	}
 
+	// The remote listener (and its certificate) is set up before the local one serves, so a
+	// healthy daemon always has both.
+	var rsrv *http.Server
+	var rln net.Listener
+	if cfg.Remote != nil {
+		if rsrv, rln, err = remoteServer(cfg, handler.RemoteHandler(), log); err != nil {
+			_ = ln.Close()
+			return err
+		}
+	}
 	errc := make(chan error, 2)
 	go func() { errc <- srv.Serve(ln) }()
 	servers := []*http.Server{srv}
-	if cfg.Remote != nil {
-		rsrv, rln, err := remoteServer(cfg, handler.RemoteHandler(), log)
-		if err != nil {
-			_ = srv.Close()
-			return err
-		}
+	if rsrv != nil {
 		servers = append(servers, rsrv)
 		go func() { errc <- rsrv.ServeTLS(rln, "", "") }()
 		log.Info("remote listener running", "listen", cfg.Remote.Listen, "url", cfg.Remote.PublicURL)

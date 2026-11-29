@@ -240,3 +240,82 @@ func TestAccountsRejects(t *testing.T) {
 		t.Fatalf("unknown invitation: %d", w.Code)
 	}
 }
+
+// withToken sends a request over the remote listener with an API token (no cookie, no Origin,
+// like the CLI).
+func (e *accountsEnv) withToken(method, target, token string, body any) *httptest.ResponseRecorder {
+	e.t.Helper()
+	return remoteDo(e.s, method, target, "ade.example.lan:7443", func(r *http.Request) {
+		if body != nil {
+			data, _ := json.Marshal(body)
+			r.Body = io.NopCloser(bytes.NewReader(data))
+		}
+		r.Header.Set("Authorization", "Bearer "+token)
+	})
+}
+
+func TestAPITokensAndCLILogin(t *testing.T) {
+	e := newAccountsEnv(t)
+	_, cookie := e.register("alice", store.RoleAdmin)
+
+	var created CreateTokenResponse
+	w := e.remote("POST", "/api/me/tokens", cookie, CreateTokenRequest{Name: "ci", Scope: "read", Days: 30})
+	if w.Code != http.StatusCreated || json.Unmarshal(w.Body.Bytes(), &created) != nil || !strings.HasPrefix(created.Token, "ade_pat_") {
+		t.Fatalf("create token: %d %s", w.Code, w.Body)
+	}
+	if w := e.withToken("GET", "/api/users", created.Token, nil); w.Code != http.StatusForbidden {
+		t.Fatalf("read token on an admin route: %d", w.Code)
+	}
+	if w := e.withToken("GET", "/api/me", created.Token, nil); w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "alice") {
+		t.Fatalf("read token: %d %s", w.Code, w.Body)
+	}
+	if w := e.withToken("POST", "/api/me/invitation", created.Token, nil); w.Code != http.StatusForbidden {
+		t.Fatalf("read token writes: %d", w.Code)
+	}
+	if w := e.withToken("GET", "/api/me", created.Token+"x", nil); w.Code != http.StatusUnauthorized {
+		t.Fatalf("wrong token: %d", w.Code)
+	}
+
+	// ade login: begin → the user approves in the browser → the CLI gets a write token.
+	var begin CLIBeginResponse
+	w = e.withToken("POST", "/auth/cli/begin", "", map[string]string{"name": "laptop"})
+	if w.Code != http.StatusOK || json.Unmarshal(w.Body.Bytes(), &begin) != nil || !strings.HasPrefix(begin.VerifyURL, publicOrigin+"/cli-login?code=") {
+		t.Fatalf("cli begin: %d %s", w.Code, w.Body)
+	}
+	if w := e.withToken("POST", "/auth/cli/poll", "", map[string]string{"device_code": begin.DeviceCode}); w.Code != http.StatusAccepted {
+		t.Fatalf("poll pending: %d", w.Code)
+	}
+	if w := e.remote("GET", "/api/cli-login/"+begin.UserCode, cookie, nil); w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "laptop") {
+		t.Fatalf("cli login info: %d %s", w.Code, w.Body)
+	}
+	// A token can't approve a CLI login (only a browser session).
+	if w := e.withToken("POST", "/api/cli-login/"+begin.UserCode, created.Token, nil); w.Code != http.StatusForbidden {
+		t.Fatalf("approve with a token: %d", w.Code)
+	}
+	if w := e.remote("POST", "/api/cli-login/"+begin.UserCode, cookie, nil); w.Code != http.StatusNoContent {
+		t.Fatalf("approve: %d %s", w.Code, w.Body)
+	}
+	var polled map[string]string
+	w = e.withToken("POST", "/auth/cli/poll", "", map[string]string{"device_code": begin.DeviceCode})
+	if w.Code != http.StatusOK || json.Unmarshal(w.Body.Bytes(), &polled) != nil {
+		t.Fatalf("poll: %d %s", w.Code, w.Body)
+	}
+	cli := polled["token"]
+	if w := e.withToken("GET", "/api/users", cli, nil); w.Code != http.StatusOK {
+		t.Fatalf("CLI token (write, admin): %d", w.Code)
+	}
+	if w := e.withToken("POST", "/api/me/tokens", cli, CreateTokenRequest{Name: "x", Scope: "write"}); w.Code != http.StatusForbidden {
+		t.Fatalf("token creates a token: %d", w.Code)
+	}
+	// Revoking ends it.
+	var ts []store.APIToken
+	_ = json.Unmarshal(e.remote("GET", "/api/me/tokens", cookie, nil).Body.Bytes(), &ts)
+	for _, tk := range ts {
+		if w := e.remote("DELETE", "/api/me/tokens/"+tk.ID, cookie, nil); w.Code != http.StatusNoContent {
+			t.Fatalf("revoke: %d", w.Code)
+		}
+	}
+	if w := e.withToken("GET", "/api/me", cli, nil); w.Code != http.StatusUnauthorized {
+		t.Fatalf("revoked token: %d", w.Code)
+	}
+}

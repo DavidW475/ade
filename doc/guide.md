@@ -132,6 +132,24 @@ projects they are members of – add them on the project page under **Members** 
 A user with the global role `viewer` can only read, whatever their project role. Workspaces,
 sessions and runs show who started them; OIDC login in #165.
 
+### The CLI on another machine
+
+`ade` can also talk to a remote ADE instead of the local daemon:
+
+```sh
+ade login https://ade.example.lan:7443 --ca ca.crt   # --ca only for a self-signed remote listener
+# open the shown page in a browser where you're signed in, confirm the code
+ade run feature --task "…"     # now goes to the remote ADE, with your permissions
+ade context list               # * marks the active one
+ade context use local          # back to the local daemon (ADE_CONTEXT=… for one command)
+ade logout                     # forget the token (revoke it on the Account page)
+```
+
+The token (90 days) is stored in `~/.config/ade/credentials.yaml` (mode 600). For scripts and CI,
+create tokens on the **Account** page (`read` only reads, `write` has your permissions) and send
+them as `Authorization: Bearer ade_pat_…`. `ade start`, `stop`, `restart` and the service
+commands always mean the local daemon.
+
 ### Updating
 
 Run the install script again (or download the new archive), then restart the daemon; with the

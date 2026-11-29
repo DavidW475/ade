@@ -638,3 +638,17 @@ ones as *superseded by ADR-xxx* instead of deleting them.
   query, so a user can see fewer entries than the limit. A four-eyes rule for gates is not part of
   this decision yet.
 
+## ADR-037: API tokens and remote CLI contexts
+
+- **Context:** the CLI and scripts on other machines need API access without a browser (#143).
+- **Decision:** personal API tokens (`ade_pat_` + 256 bits, SHA-256 stored, name, expiry, scope
+  `read` or `write`) belong to a user and act with the user's permissions; `read` tokens only pass
+  GET routes with at most the read permission. Tokens are created in a browser session only.
+  `ade login <url>` uses a device flow: the CLI gets a device code (its secret for polling) and a
+  short user code, the user confirms the user code on `/cli-login` in a signed-in browser, the CLI
+  receives a 90-day write token once. The CLI stores contexts (URL, token, optional CA) in
+  `credentials.yaml` (0600) and uses the active one for API commands; commands that manage the
+  local daemon always use the local listener with the daemon secret.
+- **Consequences:** no passwords in the CLI; a leaked token is limited by scope, expiry and
+  revocation. The owner of the machine has no tokens (the daemon secret works locally).
+

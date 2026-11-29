@@ -22,6 +22,9 @@ import (
 type Principal struct {
 	// User is nil for the owner.
 	User *store.User
+	// Scope is set for API tokens: read limits the request to reading; write (or a browser
+	// session) means the user's permissions.
+	Scope string
 }
 
 // Admin reports whether the principal may manage users and global settings.
@@ -73,6 +76,12 @@ func (s *Server) authenticate(r *http.Request) (Principal, bool) {
 			return Principal{User: u}, true
 		}
 	}
+	if t := bearer(r); s.opts.Accounts != nil && strings.HasPrefix(t, account.TokenPrefix) {
+		if u, scope, err := s.opts.Accounts.TokenUser(r.Context(), t); err == nil {
+			return Principal{User: u, Scope: scope}, true
+		}
+		return Principal{}, false
+	}
 	if s.secretOK(r) {
 		return Principal{}, true
 	}
@@ -112,6 +121,14 @@ func (s *Server) routesAccounts(mux *http.ServeMux) {
 	mux.HandleFunc("DELETE /api/me/sessions/{id}", s.requireAuth(s.handleEndMySessions))
 	mux.HandleFunc("DELETE /api/me/passkeys/{id}", s.requireAuth(s.handleRemoveMyPasskey))
 	mux.HandleFunc("POST /api/me/invitation", s.requireAuth(s.handleInviteMe))
+
+	mux.HandleFunc("GET /api/me/tokens", s.requireAuth(s.handleListTokens))
+	mux.HandleFunc("POST /api/me/tokens", s.requireAuth(s.handleCreateToken))
+	mux.HandleFunc("DELETE /api/me/tokens/{id}", s.requireAuth(s.handleRevokeToken))
+	mux.HandleFunc("POST /auth/cli/begin", s.remoteOnly(s.handleCLIBegin))
+	mux.HandleFunc("POST /auth/cli/poll", s.remoteOnly(s.handleCLIPoll))
+	mux.HandleFunc("GET /api/cli-login/{code}", s.requireAuth(s.handleCLILoginInfo))
+	mux.HandleFunc("POST /api/cli-login/{code}", s.requireAuth(s.handleCLILoginApprove))
 
 	mux.HandleFunc("GET /api/users", s.requireAdmin(s.handleListUsers))
 	mux.HandleFunc("POST /api/users", s.requireAdmin(s.handleCreateUser))

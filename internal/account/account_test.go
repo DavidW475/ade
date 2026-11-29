@@ -6,6 +6,7 @@ import (
 	"io"
 	"log/slog"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -181,5 +182,71 @@ func TestLoginRejects(t *testing.T) {
 	}
 	if _, err := s.CreateUser(ctx, "carol", "", "root"); !errors.Is(err, apperr.ErrInvalid) {
 		t.Fatalf("bad role: %v", err)
+	}
+}
+
+func TestTokensAndCLILogin(t *testing.T) {
+	ctx := context.Background()
+	s, _, now := newService(t)
+	u, _ := s.CreateUser(ctx, "alice", "", "")
+	tok, info, err := s.CreateToken(ctx, u.ID, "ci", store.ScopeRead, 24*time.Hour)
+	if err != nil || !strings.HasPrefix(tok, TokenPrefix) || info.ExpiresAt == nil {
+		t.Fatalf("CreateToken %q %+v %v", tok, info, err)
+	}
+	if got, scope, err := s.TokenUser(ctx, tok); err != nil || got.ID != u.ID || scope != store.ScopeRead {
+		t.Fatalf("TokenUser %v %s %v", got, scope, err)
+	}
+	if _, _, err := s.TokenUser(ctx, tok+"x"); err == nil {
+		t.Fatal("wrong token accepted")
+	}
+	*now = now.Add(25 * time.Hour)
+	if _, _, err := s.TokenUser(ctx, tok); err == nil {
+		t.Fatal("expired token accepted")
+	}
+	if _, _, err := s.CreateToken(ctx, u.ID, "x", "admin", 0); !errors.Is(err, apperr.ErrInvalid) {
+		t.Fatalf("bad scope: %v", err)
+	}
+
+	dev, code, err := s.BeginCLILogin("laptop")
+	if err != nil || len(code) != 9 {
+		t.Fatalf("BeginCLILogin %q %v", code, err)
+	}
+	if tok, err := s.PollCLILogin(dev); err != nil || tok != "" {
+		t.Fatalf("poll before approval %q %v", tok, err)
+	}
+	if err := s.ApproveCLILogin(ctx, u.ID, strings.ToLower(code)); err != nil {
+		t.Fatal(err)
+	}
+	tok, err = s.PollCLILogin(dev)
+	if err != nil || !strings.HasPrefix(tok, TokenPrefix) {
+		t.Fatalf("poll after approval %q %v", tok, err)
+	}
+	if _, err := s.PollCLILogin(dev); err == nil {
+		t.Fatal("token handed out twice")
+	}
+	if got, scope, err := s.TokenUser(ctx, tok); err != nil || got.ID != u.ID || scope != store.ScopeWrite {
+		t.Fatalf("CLI token %v %s %v", got, scope, err)
+	}
+	ts, _ := s.Tokens(ctx, u.ID)
+	laptop := ""
+	for _, x := range ts {
+		if x.Name == "laptop" {
+			laptop = x.ID
+		}
+	}
+	if len(ts) != 2 || laptop == "" {
+		t.Fatalf("tokens %+v", ts)
+	}
+	if err := s.RevokeToken(ctx, u.ID, laptop); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := s.TokenUser(ctx, tok); err == nil {
+		t.Fatal("revoked token accepted")
+	}
+	// Expired login.
+	dev, _, _ = s.BeginCLILogin("")
+	*now = now.Add(cliLoginTTL + time.Second)
+	if _, err := s.PollCLILogin(dev); !errors.Is(err, apperr.ErrNotFound) {
+		t.Fatalf("expired login: %v", err)
 	}
 }
