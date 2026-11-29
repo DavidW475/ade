@@ -77,7 +77,7 @@ export function ReviewPanel({
             <span>
               Pull request:{" "}
               <a href={w.pr_url} target="_blank" rel="noreferrer">
-                {w.pr_url.replace(/^https?:\/\/(www\.)?github\.com\//, "")}
+                {shortPRURL(w.pr_url)}
               </a>
             </span>
           )}
@@ -224,8 +224,8 @@ function PRDialog({ workspace: w, onClose }: { workspace: Workspace; onClose: ()
         <Notice tone="bad">{errorMessage(draft.error)}</Notice>
       ) : !d?.remote_url ? (
         <Notice tone="warn" title="No remote">
-          The project repository has no remote <code>{d?.remote ?? "origin"}</code>. For pull requests, set up a GitHub remote
-          (<code>git remote add origin …</code>).
+          The project repository has no remote <code>{d?.remote ?? "origin"}</code>. For pull requests, set up a GitHub or Azure DevOps
+          remote (<code>git remote add origin …</code>).
         </Notice>
       ) : (
         <>
@@ -366,7 +366,7 @@ function DiscardDialog({
           <a href={w.pr_url} target="_blank" rel="noreferrer">
             pull request
           </a>{" "}
-          stay on GitHub.
+          stay at the provider.
         </p>
       )}
       {w.merge_commit && <p className="muted">The merge into {w.base_branch} stays.</p>}
@@ -516,4 +516,12 @@ function basename(p: string): string {
 function dirname(p: string): string {
   const i = p.lastIndexOf("/");
   return i < 0 ? "" : p.slice(0, i);
+}
+
+/** Shortens a PR URL for display: owner/repo/pull/7 (GitHub), proj/_git/repo/pullrequest/7 (Azure DevOps). */
+function shortPRURL(url: string): string {
+  return url
+    .replace(/^https?:\/\/(www\.)?github\.com\//, "")
+    .replace(/^https?:\/\/dev\.azure\.com\/[^/]+\//, "")
+    .replace(/^https?:\/\/[^/]+\.visualstudio\.com\//, "");
 }

@@ -8,6 +8,11 @@ section of each version as release notes.
 
 ### Added
 
+- **Azure DevOps** (M13, #133): projects whose `origin` is an Azure DevOps repository get pull
+  requests from "Create PR" and from factory runs over the REST API, with the token from
+  `scm.azure.token` in `config.yaml` (never in a workspace or container). Issues a run closes are
+  linked as work items; descriptions are shortened to Azure DevOps' 4000 characters. The provider
+  can also read and merge PRs (state, conflicts, branch policies), for #128 and M14.
 - **SCM providers** (M13, #132, ADR-029): pull requests, issue triggers and comments go through
   the new package `internal/scm`. The provider is detected from the `origin` remote; `scm` in
   `project.yaml` sets it for GitHub Enterprise or Azure DevOps Server hosts. GitHub keeps using

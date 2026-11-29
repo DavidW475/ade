@@ -119,6 +119,7 @@ func TestLoadRejectsInvalid(t *testing.T) {
 		"mcp-userinfo":       "mcp:\n  gh: { url: https://u:p@example.com/mcp }\n",
 		"mcp-header-auth":    "mcp:\n  gh: { url: https://example.com/mcp, headers: { Authorization: x } }\n",
 		"mcp-header-space":   "mcp:\n  gh: { url: https://example.com/mcp, headers: { \"X A\": x } }\n",
+		"scm-azure-literal":  "scm:\n  azure: { token: abc123 }\n",
 		"mcp-header-newline": "mcp:\n  gh: { url: https://example.com/mcp, headers: { X-A: \"a\\nb\" } }\n",
 		"mcp-header-many":    "mcp:\n  gh:\n    url: https://example.com/mcp\n    headers:\n" + strings.Repeat("      X-H: x\n", 0) + manyHeaders(21),
 		"mcp-plain-token":    "mcp:\n  gh: { url: https://example.com/mcp, token: ghp_abc }\n",
@@ -273,4 +274,16 @@ func manyHeaders(n int) string {
 		fmt.Fprintf(&b, "      X-H%d: v\n", i)
 	}
 	return b.String()
+}
+
+func TestAzureToken(t *testing.T) {
+	var c Config
+	if _, err := c.AzureToken(); err == nil {
+		t.Error("without configuration: no error")
+	}
+	t.Setenv("ADE_TEST_AZURE_PAT", "pat")
+	c.SCM.Azure.Token = "env:ADE_TEST_AZURE_PAT"
+	if tok, err := c.AzureToken(); err != nil || tok != "pat" {
+		t.Errorf("AzureToken = %q, %v", tok, err)
+	}
 }

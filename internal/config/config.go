@@ -47,6 +47,28 @@ type Config struct {
 	Pricing map[string]Price `yaml:"pricing"`
 	// MCP are remote MCP servers (streamable HTTP) for Claude Code agents, by name.
 	MCP map[string]MCPServer `yaml:"mcp"`
+	// SCM configures access to SCM providers that need credentials of their own (M13).
+	SCM SCM `yaml:"scm"`
+}
+
+// SCM configures SCM providers. GitHub uses the gh login of the host and needs nothing here.
+type SCM struct {
+	Azure AzureDevOps `yaml:"azure"`
+}
+
+// AzureDevOps configures Azure DevOps.
+type AzureDevOps struct {
+	// Token is a reference (env:VAR or file:PATH) to a personal access token with the scopes
+	// Code (read & write) and Work items (read & write). It stays in the daemon.
+	Token string `yaml:"token"`
+}
+
+// AzureToken returns the Azure DevOps token (error: not configured or not readable).
+func (c *Config) AzureToken() (string, error) {
+	if c.SCM.Azure.Token == "" {
+		return "", errors.New("not configured")
+	}
+	return Resolve(c.SCM.Azure.Token)
 }
 
 // MCPServer is a remote MCP server for agents.
@@ -385,6 +407,9 @@ func (c *Config) validate() error {
 		if err := mcpheader.Validate(m.Headers); err != nil {
 			return fmt.Errorf("mcp.%s.headers: %w", name, err)
 		}
+	}
+	if t := c.SCM.Azure.Token; t != "" && !strings.HasPrefix(t, "env:") && !strings.HasPrefix(t, "file:") {
+		return errors.New("scm.azure.token: reference (env:VAR or file:PATH) required, never the token itself")
 	}
 	for id, p := range c.Pricing {
 		if !validName(id) {

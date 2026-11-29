@@ -393,10 +393,7 @@ func (m *Manager) PullRequest(ctx context.Context, id string, req PRRequest) (*s
 			req.Body = d.Body
 		}
 	}
-	if req.Closes > 0 {
-		req.Body = prov.ClosesLine(req.Closes) + "\n\n" + req.Body
-	}
-	pr, err := prov.CreatePR(ctx, repo, scm.PRSpec{Head: w.Branch, Base: w.BaseBranch, Title: req.Title, Body: req.Body, Draft: req.Draft})
+	pr, err := prov.CreatePR(ctx, repo, scm.PRSpec{Head: w.Branch, Base: w.BaseBranch, Title: req.Title, Body: req.Body, Draft: req.Draft, Closes: req.Closes})
 	if err != nil {
 		return nil, err
 	}

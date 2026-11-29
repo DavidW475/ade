@@ -5,7 +5,9 @@ package scm
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"net/http"
 	"net/url"
 	"regexp"
 	"strings"
@@ -74,6 +76,9 @@ type PRSpec struct {
 	Head, Base  string
 	Title, Body string
 	Draft       bool
+	// Closes is an issue (work item) that the PR closes on merge (0: none). The provider adds
+	// its keyword to the description and links the issue if it can.
+	Closes int
 }
 
 // PR is the state of a pull request.
@@ -126,19 +131,23 @@ type Provider interface {
 	ListIssues(ctx context.Context, r Repo, q IssueQuery) ([]Issue, error)
 	// Comment writes a comment on an issue.
 	Comment(ctx context.Context, r Repo, number int, body string) error
-	// ClosesLine is the line in a PR description that closes an issue on merge.
-	ClosesLine(number int) string
 }
 
 // Options configures the registry.
 type Options struct {
 	// GH is the gh binary (default: gh in PATH).
 	GH string
+	// AzureToken returns the Azure DevOps personal access token (nil: not configured). It is
+	// called for every request, so a changed token file applies without a restart.
+	AzureToken func() (string, error)
+	// HTTPClient is used for REST providers (default: a client with AzureTimeout).
+	HTTPClient *http.Client
 }
 
 // Registry resolves the provider of a repository.
 type Registry struct {
 	github *gitHub
+	azure  *azure
 }
 
 // New creates a registry.
@@ -146,7 +155,13 @@ func New(o Options) *Registry {
 	if o.GH == "" {
 		o.GH = "gh"
 	}
-	return &Registry{github: &gitHub{bin: o.GH}}
+	if o.AzureToken == nil {
+		o.AzureToken = func() (string, error) { return "", errors.New("not configured") }
+	}
+	if o.HTTPClient == nil {
+		o.HTTPClient = &http.Client{Timeout: AzureTimeout}
+	}
+	return &Registry{github: &gitHub{bin: o.GH}, azure: &azure{token: o.AzureToken, client: o.HTTPClient}}
 }
 
 // Provider returns the provider of the kind.
@@ -155,7 +170,7 @@ func (r *Registry) Provider(k Kind) (Provider, error) {
 	case GitHub:
 		return r.github, nil
 	case Azure:
-		return nil, apperr.Invalid("Azure DevOps is not supported yet (#133)")
+		return r.azure, nil
 	}
 	return nil, apperr.Invalid("unknown SCM provider %q", k)
 }
