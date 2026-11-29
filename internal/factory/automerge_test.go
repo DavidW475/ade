@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/DavidW475/ade/internal/store"
 )
@@ -21,16 +22,20 @@ auto_merge:
 
 // autoMergeGH is a gh script: pr view prints the file state, pr merge logs and marks the PR
 // as merged.
-func (e *env) autoMergeGH(state string) (stateFile, merges string) {
+func (e *env) autoMergeGH(state string, mergeSHA ...string) (stateFile, merges string) {
 	e.t.Helper()
 	dir := e.t.TempDir()
 	stateFile, merges = filepath.Join(dir, "state.json"), filepath.Join(dir, "merges")
 	writeFile(e.t, stateFile, state)
+	commit := ""
+	if len(mergeSHA) > 0 {
+		commit = `,"mergeCommit":{"oid":"` + mergeSHA[0] + `"}`
+	}
 	writeFile(e.t, e.gh, `#!/bin/sh
 case "$1 $2" in
 "pr create") cat > /dev/null; echo https://github.com/o/r/pull/9 ;;
 "pr view") cat `+stateFile+` ;;
-"pr merge") echo "$@" >> `+merges+`; echo '{"url":"https://github.com/o/r/pull/9","state":"MERGED","mergeable":"UNKNOWN","mergedAt":"2026-11-29T10:00:00Z"}' > `+stateFile+` ;;
+"pr merge") echo "$@" >> `+merges+`; echo '{"url":"https://github.com/o/r/pull/9","state":"MERGED","mergeable":"UNKNOWN","mergedAt":"2026-11-29T10:00:00Z"`+commit+`}' > `+stateFile+` ;;
 esac
 `)
 	return stateFile, merges
@@ -154,5 +159,40 @@ func TestAutoMergeNotEligible(t *testing.T) {
 				t.Fatalf("approval %s, decision %+v", a.Status, d.AutoMerge)
 			}
 		})
+	}
+}
+
+func TestAutoMergeList(t *testing.T) {
+	e := setup(t)
+	e.checksProject(autoMergeYAML)
+	// The "merge commit" of the PR, later reverted on main.
+	repo := e.project.RepoPath
+	writeFile(t, filepath.Join(repo, "feature.txt"), "feature\n")
+	gitRun(t, repo, "add", "feature.txt")
+	gitRun(t, repo, "commit", "-q", "-m", "feature")
+	sha := strings.TrimSpace(gitRun(t, repo, "rev-parse", "HEAD"))
+	e.autoMergeGH(prGreen, sha)
+	v, err := e.runner.Start(e.ctx, StartRequest{ProjectID: e.project.ID, Factory: "c", Task: "Feature X\nmore"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, "run done", func() bool { return e.run(v.ID).Status == store.RunDone })
+
+	since := time.Now().Add(-time.Hour)
+	list, sum, err := e.runner.AutoMerges(e.ctx, e.project.ID, since)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(list) != 1 || list[0].Result != "merged" || list[0].RunID != v.ID || list[0].Risk != "low" || list[0].Task != "Feature X" ||
+		list[0].MergeCommit != sha || list[0].Reverted || sum.Approved != 1 || sum.Merged != 1 || sum.RunsDone != 1 {
+		t.Fatalf("list %+v, summary %+v", list, sum)
+	}
+	gitRun(t, repo, "revert", "--no-edit", sha)
+	list, sum, _ = e.runner.AutoMerges(e.ctx, e.project.ID, since)
+	if !list[0].Reverted || sum.Reverted != 1 {
+		t.Fatalf("revert not detected: %+v %+v", list[0], sum)
+	}
+	if list, _, _ := e.runner.AutoMerges(e.ctx, e.project.ID, time.Now().Add(time.Hour)); len(list) != 0 {
+		t.Fatalf("since in the future: %+v", list)
 	}
 }

@@ -23,6 +23,29 @@ export interface ProjectConfig {
   };
 }
 
+/** A gate approved by the auto_merge policy and what became of its pull request. */
+export interface AutoMergeEntry {
+  approval_id: string;
+  run_id: string;
+  project_id: string;
+  workspace_id: string;
+  factory: string;
+  task?: string;
+  decided_at: string;
+  reason: string;
+  risk?: RiskLevel;
+  pr_url?: string;
+  result: "merged" | "merged_elsewhere" | "stopped" | "waiting" | "closed";
+  message?: string;
+  merge_commit?: string;
+  reverted?: boolean;
+}
+
+export interface AutoMergeList {
+  entries: AutoMergeEntry[];
+  summary: { since: string; approved: number; merged: number; stopped: number; waiting: number; reverted: number; runs_done: number };
+}
+
 /** Daemon-wide auto-merge switches: config.yaml (allowed) and the pause in the dashboard. */
 export interface AutoMergeState {
   allowed: boolean;
@@ -743,6 +766,8 @@ export const api = {
   workspace: (id: string) => request<Workspace>("GET", `/api/workspaces/${encodeURIComponent(id)}`),
   deleteWorkspace: (id: string) => request<void>("DELETE", `/api/workspaces/${encodeURIComponent(id)}`),
   autoMerge: () => request<AutoMergeState>("GET", "/api/auto-merge"),
+  autoMerges: (days = 7, projectId?: string) =>
+    request<AutoMergeList>("GET", `/api/auto-merges?days=${days}${projectId ? `&project_id=${encodeURIComponent(projectId)}` : ""}`),
   setAutoMergePaused: (paused: boolean) => request<AutoMergeState>("POST", "/api/auto-merge", { paused }),
   refreshPR: (id: string) => request<Workspace>("POST", `/api/workspaces/${encodeURIComponent(id)}/pr/refresh`),
   risk: (id: string) => request<RiskAssessment>("GET", `/api/workspaces/${encodeURIComponent(id)}/risk`),

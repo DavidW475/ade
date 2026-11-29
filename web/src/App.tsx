@@ -7,6 +7,7 @@ import { errorMessage } from "./format";
 import { ApprovalsNavBadge } from "./components/approvals";
 import { AgentsPage } from "./pages/AgentsPage";
 import { ApprovalsPage } from "./pages/ApprovalsPage";
+import { AutoMergedPage } from "./pages/AutoMergedPage";
 import { IdePage } from "./pages/IdePage";
 import { ProjectPage } from "./pages/ProjectPage";
 import { ProjectsPage } from "./pages/ProjectsPage";
@@ -32,6 +33,7 @@ export function App() {
           <Link to="/">Projects</Link>
           <Link to="/agents">Agents</Link>
           <Link to="/runs">Runs</Link>
+          <Link to="/auto-merged">Auto-merged</Link>
           {auth.data && (
             <Link to="/approvals" className="navitem">
               Approvals <ApprovalsNavBadge />
@@ -74,6 +76,7 @@ export function App() {
             <Route path="/runs" element={<RunsPage />} />
             <Route path="/runs/:id" element={<RunPage />} />
             <Route path="/approvals" element={<ApprovalsPage />} />
+            <Route path="/auto-merged" element={<AutoMergedPage />} />
             <Route path="/ide/:id" element={<IdePage />} />
             <Route
               path="/sessions/:id"
