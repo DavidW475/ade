@@ -203,6 +203,16 @@ failing**, **checks running**, **merged** or **closed** ("refresh" checks right 
 marks the workspace as delivered; with `delivery: { discard_after_merge: true }` in
 `.ade/project.yaml` ADE discards it then.
 
+### Auto-merge
+
+With an `auto_merge` policy in `.ade/project.yaml` (see [factory.md](factory.md#3-execution)),
+factory runs whose changes are low-risk, whose checks passed and whose PR checks are green are
+merged without you. The project page shows the policy and a **Pause auto-merge** button (applies
+to all projects; `auto_merge: false` in `config.yaml` switches it off for good). The page
+**Auto-merged** lists every gate the policy approved with its risk, the reasons, the result
+(merged, stopped and why, waiting) and whether the merge commit was reverted on the base branch
+since, plus a summary of the period.
+
 Merge and PR wait until no agent is working in the workspace. Agents themselves never push:
 publishing is always a step of the daemon that you trigger.
 

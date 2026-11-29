@@ -142,6 +142,9 @@ type WorkspaceUpdate struct {
 	PR *PRStatus
 	// MergedAt sets merged_at (merge of the PR at the provider).
 	MergedAt *time.Time
+	// PRMergeCommit sets merge_commit without touching merged_at (merge commit of the PR at
+	// the provider).
+	PRMergeCommit *string
 }
 
 // PRStatus is the state of a workspace's pull request at the provider.
@@ -158,7 +161,7 @@ func (s *Store) UpdateWorkspace(ctx context.Context, id string, u WorkspaceUpdat
 		setup_log    = COALESCE(?4, setup_log),
 		head_commit  = COALESCE(?5, head_commit),
 		collected_at = CASE WHEN ?5 IS NULL THEN collected_at ELSE strftime('%Y-%m-%dT%H:%M:%SZ', 'now') END,
-		merge_commit = COALESCE(?6, merge_commit),
+		merge_commit = COALESCE(?6, ?13, merge_commit),
 		merged_at    = CASE WHEN ?6 IS NOT NULL THEN strftime('%Y-%m-%dT%H:%M:%SZ', 'now') ELSE COALESCE(?12, merged_at) END,
 		pr_url       = COALESCE(?7, pr_url),
 		pr_state     = COALESCE(?9, pr_state),
@@ -168,7 +171,7 @@ func (s *Store) UpdateWorkspace(ctx context.Context, id string, u WorkspaceUpdat
 		updated_at   = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')
 		WHERE id = ?8`, u.BaseCommit, u.Status, u.Error, u.SetupLog, u.HeadCommit, u.MergeCommit, u.PRURL, id,
 		prField(u.PR, func(p *PRStatus) string { return p.State }), prField(u.PR, func(p *PRStatus) string { return p.Mergeable }),
-		prField(u.PR, func(p *PRStatus) string { return p.Checks }), timeArg(u.MergedAt))
+		prField(u.PR, func(p *PRStatus) string { return p.Checks }), timeArg(u.MergedAt), u.PRMergeCommit)
 	if err != nil {
 		return err
 	}

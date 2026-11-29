@@ -115,6 +115,10 @@ type ApprovalFilter struct {
 	Status      string
 	SessionID   string
 	WorkspaceID string
+	ProjectID   string
+	DecidedBy   string
+	// Since only returns approvals created at or after it.
+	Since time.Time
 	// Limit (default 100, at most 500).
 	Limit int
 }
@@ -131,6 +135,15 @@ func (s *Store) ListApprovals(ctx context.Context, f ApprovalFilter) ([]*Approva
 	}
 	if f.WorkspaceID != "" {
 		where, args = append(where, "workspace_id = ?"), append(args, f.WorkspaceID)
+	}
+	if f.ProjectID != "" {
+		where, args = append(where, "project_id = ?"), append(args, f.ProjectID)
+	}
+	if f.DecidedBy != "" {
+		where, args = append(where, "decided_by = ?"), append(args, f.DecidedBy)
+	}
+	if !f.Since.IsZero() {
+		where, args = append(where, "created_at >= ?"), append(args, f.Since.UTC().Format("2006-01-02T15:04:05.000Z"))
 	}
 	if f.Limit <= 0 {
 		f.Limit = 100

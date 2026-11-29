@@ -92,6 +92,8 @@ type PR struct {
 	// Checks summarizes the status checks: success, failure, pending or empty (none).
 	Checks   string    `json:"checks,omitempty"`
 	MergedAt time.Time `json:"merged_at,omitzero"`
+	// MergeCommit is the commit the merge created in the base branch (if merged).
+	MergeCommit string `json:"merge_commit,omitempty"`
 }
 
 // MergeOptions controls MergePR.

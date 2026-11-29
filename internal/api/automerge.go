@@ -3,6 +3,10 @@ package api
 import (
 	"context"
 	"net/http"
+	"strconv"
+	"time"
+
+	"github.com/DavidW475/ade/internal/factory"
 )
 
 // AutoMergeSettings controls auto-merge daemon-wide (M14).
@@ -26,6 +30,36 @@ func (s *Server) routesAutoMerge(mux *http.ServeMux) {
 	}
 	mux.HandleFunc("GET /api/auto-merge", s.requireAuth(s.handleGetAutoMerge))
 	mux.HandleFunc("POST /api/auto-merge", s.requireAuth(s.handleSetAutoMerge))
+	if s.opts.Runs != nil {
+		mux.HandleFunc("GET /api/auto-merges", s.requireAuth(s.handleListAutoMerges))
+	}
+}
+
+// AutoMergeList is the answer of GET /api/auto-merges.
+type AutoMergeList struct {
+	Entries []factory.AutoMergeEntry `json:"entries"`
+	Summary factory.AutoMergeSummary `json:"summary"`
+}
+
+// handleListAutoMerges lists the gates approved by auto_merge policies of the last days
+// (?days=7, at most 90; ?project_id= optional).
+func (s *Server) handleListAutoMerges(w http.ResponseWriter, r *http.Request) {
+	days := 7
+	if v := r.URL.Query().Get("days"); v != "" {
+		n, err := strconv.Atoi(v)
+		if err != nil || n < 1 || n > 90 {
+			writeError(w, http.StatusBadRequest, "days: 1 to 90")
+			return
+		}
+		days = n
+	}
+	since := time.Now().Add(-time.Duration(days) * 24 * time.Hour)
+	entries, sum, err := s.opts.Runs.AutoMerges(r.Context(), r.URL.Query().Get("project_id"), since)
+	if err != nil {
+		s.writeAppError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, AutoMergeList{Entries: entries, Summary: sum})
 }
 
 func (s *Server) handleGetAutoMerge(w http.ResponseWriter, r *http.Request) {

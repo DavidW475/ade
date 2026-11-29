@@ -55,11 +55,14 @@ func (g *gitHub) CreatePR(ctx context.Context, r Repo, spec PRSpec) (PR, error) 
 
 // ghPR is the answer of gh pr view --json.
 type ghPR struct {
-	URL               string    `json:"url"`
-	Number            int       `json:"number"`
-	State             string    `json:"state"`
-	Mergeable         string    `json:"mergeable"`
-	MergedAt          time.Time `json:"mergedAt"`
+	URL         string    `json:"url"`
+	Number      int       `json:"number"`
+	State       string    `json:"state"`
+	Mergeable   string    `json:"mergeable"`
+	MergedAt    time.Time `json:"mergedAt"`
+	MergeCommit *struct {
+		OID string `json:"oid"`
+	} `json:"mergeCommit"`
 	StatusCheckRollup []struct {
 		Status     string `json:"status"`
 		Conclusion string `json:"conclusion"`
@@ -68,7 +71,7 @@ type ghPR struct {
 }
 
 func (g *gitHub) GetPR(ctx context.Context, r Repo, ref string) (PR, error) {
-	out, stderr, err := g.run(ctx, r.Dir, "", "pr", "view", ref, "--json", "url,number,state,mergeable,mergedAt,statusCheckRollup")
+	out, stderr, err := g.run(ctx, r.Dir, "", "pr", "view", ref, "--json", "url,number,state,mergeable,mergedAt,mergeCommit,statusCheckRollup")
 	if err != nil {
 		return PR{}, ghError("gh pr view", stderr, err)
 	}
@@ -77,6 +80,9 @@ func (g *gitHub) GetPR(ctx context.Context, r Repo, ref string) (PR, error) {
 		return PR{}, fmt.Errorf("answer of gh pr view not readable: %w", err)
 	}
 	pr := PR{URL: v.URL, Number: v.Number, State: strings.ToLower(v.State), MergedAt: v.MergedAt}
+	if v.MergeCommit != nil {
+		pr.MergeCommit = v.MergeCommit.OID
+	}
 	switch v.Mergeable {
 	case "MERGEABLE":
 		pr.Mergeable = "mergeable"

@@ -107,6 +107,9 @@ type azurePR struct {
 	LastMergeSourceCommit struct {
 		CommitID string `json:"commitId"`
 	} `json:"lastMergeSourceCommit"`
+	LastMergeCommit struct {
+		CommitID string `json:"commitId"`
+	} `json:"lastMergeCommit"`
 }
 
 func (p azurePR) url() string {
@@ -217,7 +220,7 @@ func (a *azure) toPR(ctx context.Context, ar azureRepo, p azurePR, checks bool) 
 	case "active":
 		pr.State = "open"
 	case "completed":
-		pr.State, pr.MergedAt = "merged", p.ClosedDate
+		pr.State, pr.MergedAt, pr.MergeCommit = "merged", p.ClosedDate, p.LastMergeCommit.CommitID
 	case "abandoned":
 		pr.State = "closed"
 	}

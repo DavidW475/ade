@@ -2,12 +2,14 @@ package factory
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"slices"
 	"strings"
 	"time"
 
+	"github.com/DavidW475/ade/internal/git"
 	"github.com/DavidW475/ade/internal/project"
 	"github.com/DavidW475/ade/internal/risk"
 	"github.com/DavidW475/ade/internal/store"
@@ -253,4 +255,120 @@ func (r *Runner) waitMsg(ctx context.Context, run *store.Run, st store.RunStep, 
 // autoMergeReason is the reason stored on the policy's approval.
 func autoMergeReason(d *autoMergeDecision) string {
 	return "approved by the auto_merge policy: " + strings.Join(d.Held, "; ")
+}
+
+// AutoMergeEntry is a gate approved by the auto_merge policy and what became of its PR.
+type AutoMergeEntry struct {
+	ApprovalID  string    `json:"approval_id"`
+	RunID       string    `json:"run_id"`
+	ProjectID   string    `json:"project_id"`
+	WorkspaceID string    `json:"workspace_id"`
+	Factory     string    `json:"factory"`
+	Task        string    `json:"task,omitempty"`
+	DecidedAt   time.Time `json:"decided_at"`
+	// Reason lists the conditions that held.
+	Reason string `json:"reason"`
+	Risk   string `json:"risk,omitempty"`
+	PRURL  string `json:"pr_url,omitempty"`
+	// Result: merged (by ADE), merged_elsewhere, stopped, waiting or closed.
+	Result string `json:"result"`
+	// Message is the final message of the pull_request step (e.g. why auto-merge stopped).
+	Message     string `json:"message,omitempty"`
+	MergeCommit string `json:"merge_commit,omitempty"`
+	// Reverted: a commit on the base branch reverts the merge commit.
+	Reverted bool `json:"reverted,omitempty"`
+}
+
+// AutoMergeSummary counts the policy decisions of a period.
+type AutoMergeSummary struct {
+	Since    time.Time `json:"since"`
+	Approved int       `json:"approved"`
+	Merged   int       `json:"merged"`
+	Stopped  int       `json:"stopped"`
+	Waiting  int       `json:"waiting"`
+	Reverted int       `json:"reverted"`
+	// RunsDone are all finished runs with a pull request in the period (with and without
+	// auto-merge).
+	RunsDone int `json:"runs_done"`
+}
+
+// AutoMerges lists the gates approved by the policy since since (projectID empty: all).
+func (r *Runner) AutoMerges(ctx context.Context, projectID string, since time.Time) ([]AutoMergeEntry, AutoMergeSummary, error) {
+	sum := AutoMergeSummary{Since: since}
+	as, err := r.opts.Store.ListApprovals(ctx, store.ApprovalFilter{ProjectID: projectID, DecidedBy: store.DecidedByPolicy, Since: since, Limit: 500})
+	if err != nil {
+		return nil, sum, err
+	}
+	out := []AutoMergeEntry{}
+	for _, a := range as {
+		var d gateDetail
+		_ = json.Unmarshal(a.Detail, &d)
+		e := AutoMergeEntry{ApprovalID: a.ID, RunID: d.RunID, ProjectID: a.ProjectID, WorkspaceID: a.WorkspaceID,
+			Factory: d.Factory, Task: firstLine(d.Task), Reason: a.Reason, Result: "waiting"}
+		if a.DecidedAt != nil {
+			e.DecidedAt = *a.DecidedAt
+		}
+		if d.Risk != nil {
+			e.Risk = d.Risk.Level
+		}
+		if run, err := r.opts.Store.GetRun(ctx, d.RunID); err == nil && len(run.Steps) > 0 {
+			last := run.Steps[len(run.Steps)-1]
+			e.Message = last.Error
+			switch {
+			case strings.HasPrefix(last.Error, "merged automatically"):
+				e.Result = "merged"
+			case strings.HasPrefix(last.Error, "auto-merge stopped"):
+				e.Result = "stopped"
+			case last.Error == "pull request merged":
+				e.Result = "merged_elsewhere"
+			case strings.HasPrefix(last.Error, "pull request closed"):
+				e.Result = "closed"
+			}
+		}
+		if w, err := r.opts.Store.GetWorkspace(ctx, a.WorkspaceID); err == nil {
+			e.PRURL, e.MergeCommit = w.PRURL, w.MergeCommit
+			if e.MergeCommit != "" {
+				if p, err := r.opts.Store.GetProject(ctx, w.ProjectID); err == nil {
+					e.Reverted = git.Reverted(ctx, p.RepoPath, e.MergeCommit, w.BaseBranch, "origin/"+w.BaseBranch)
+				}
+			}
+		}
+		sum.Approved++
+		switch e.Result {
+		case "merged", "merged_elsewhere":
+			sum.Merged++
+		case "stopped", "closed":
+			sum.Stopped++
+		default:
+			sum.Waiting++
+		}
+		if e.Reverted {
+			sum.Reverted++
+		}
+		out = append(out, e)
+	}
+	runs, err := r.opts.Store.ListRuns(ctx, store.RunFilter{ProjectID: projectID, Limit: 1000})
+	if err == nil {
+		for _, run := range runs {
+			if run.Status == store.RunDone && run.EndedAt != nil && !run.EndedAt.Before(since) && hasAction(run) {
+				sum.RunsDone++
+			}
+		}
+	}
+	return out, sum, nil
+}
+
+func hasAction(run *store.Run) bool {
+	return slices.ContainsFunc(run.Steps, func(s store.RunStep) bool { return s.Kind == KindAction })
+}
+
+func firstLine(s string) string {
+	s = strings.TrimSpace(s)
+	if i := strings.IndexByte(s, '\n'); i >= 0 {
+		s = s[:i]
+	}
+	if r := []rune(s); len(r) > 120 {
+		s = string(r[:120]) + "…"
+	}
+	return s
 }

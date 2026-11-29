@@ -49,6 +49,9 @@ func (m *Manager) RefreshPR(ctx context.Context, id string) (*store.Workspace, e
 		}
 		u.MergedAt = &at
 	}
+	if merged && pr.MergeCommit != "" && w.MergeCommit == "" {
+		u.PRMergeCommit = &pr.MergeCommit
+	}
 	if err := m.store.UpdateWorkspace(ctx, id, u); err != nil {
 		return nil, err
 	}

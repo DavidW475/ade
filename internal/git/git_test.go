@@ -243,3 +243,25 @@ func TestTempIndexKeepsModTime(t *testing.T) {
 		t.Fatalf("mtime of the copy %s, want %s", info.ModTime(), old)
 	}
 }
+
+func TestReverted(t *testing.T) {
+	ctx := context.Background()
+	repo := newTestRepo(t)
+	write(t, repo, "x.txt", "x\n")
+	run(t, repo, "add", "x.txt")
+	run(t, repo, "commit", "-q", "-m", "add x")
+	sha, err := ResolveCommit(ctx, repo, "HEAD")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if Reverted(ctx, repo, sha, "main", "origin/main") {
+		t.Fatal("reverted before the revert")
+	}
+	run(t, repo, "revert", "--no-edit", sha)
+	if !Reverted(ctx, repo, sha, "origin/main", "main") {
+		t.Fatal("revert not found")
+	}
+	if Reverted(ctx, repo, "not-a-sha", "main") {
+		t.Fatal("invalid sha")
+	}
+}

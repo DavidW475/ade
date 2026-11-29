@@ -8,6 +8,10 @@ section of each version as release notes.
 
 ### Added
 
+- **Auto-merged page** (M14, #138): lists every gate an `auto_merge` policy approved with risk,
+  reasons, result (merged, stopped with the reason, waiting) and the merge commit, detects reverts
+  of auto-merged commits on the base branch, and sums up the period (`GET /api/auto-merges`). The
+  merge commit of a PR merged at the provider is stored on the workspace.
 - **Auto-merge by risk** (M14, #137, ADR-033): `auto_merge` in `project.yaml` approves the gate
   before the pull request on behalf of a policy when the risk is low enough, the checks passed and
   optional review conditions hold; ADE then waits for the PR's checks and merges it through the

@@ -8,6 +8,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"syscall"
 )
@@ -284,3 +285,23 @@ func deviceOf(path string) (uint64, error) {
 	}
 	return uint64(sys.Dev), nil //nolint:unconvert // Dev is not uint64 on all platforms
 }
+
+// Reverted reports whether a commit reachable from one of refs reverts sha ("This reverts
+// commit <sha>", the message of git revert). Refs that don't exist are skipped.
+func Reverted(ctx context.Context, repo, sha string, refs ...string) bool {
+	if !shaRE.MatchString(sha) {
+		return false
+	}
+	for _, ref := range refs {
+		if _, err := Output(ctx, repo, "rev-parse", "--verify", "--quiet", ref+"^{commit}"); err != nil {
+			continue
+		}
+		out, err := Output(ctx, repo, "log", "--format=%H", "-n", "1", "-F", "--grep=This reverts commit "+sha, ref, "--")
+		if err == nil && strings.TrimSpace(out) != "" {
+			return true
+		}
+	}
+	return false
+}
+
+var shaRE = regexp.MustCompile(`^[0-9a-f]{7,64}$`)
