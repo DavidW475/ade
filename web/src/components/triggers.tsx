@@ -18,7 +18,7 @@ export function TriggerList({ projectId }: { projectId: string }) {
       <div className="empty">
         <p>No triggers.</p>
         <p className="muted">
-          Under <code>triggers</code> in <code>.ade/project.yaml</code> runs start automatically – per GitHub issue with a label or on a schedule.
+          Under <code>triggers</code> in <code>.ade/project.yaml</code> runs start automatically – per issue (GitHub) or work item (Azure DevOps) with a label or on a schedule.
         </p>
       </div>
     );
@@ -57,7 +57,7 @@ function TriggerSource({ t }: { t: TriggerView }) {
     const g = t.github_issues;
     return (
       <>
-        GitHub issues with label <code>{g.label}</code>
+        Issues with label <code>{g.label}</code>
         {g.authors?.length ? <> by {g.authors.join(", ")}</> : null}
         <span className="muted"> · every {formatInterval(g.interval_ns ?? 5 * 60e9)}</span>
       </>

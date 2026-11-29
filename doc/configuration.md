@@ -93,13 +93,21 @@ allows anything.
 | `triggers[].sandbox` | bool | `true` | Run in the sandbox. Triggers process untrusted input, so keep it on. |
 | `triggers[].allow_unbudgeted` | bool | `false` | Allow factories without `budget.max_cost_usd`. |
 | `triggers[].github_issues.label` | string | – | Starts one run per open issue with this label (1–50 characters, no comma). |
-| `triggers[].github_issues.authors` | list of strings | all | Only issues opened by these GitHub users. Recommended for public repositories. |
-| `triggers[].github_issues.interval` | duration | `5m` | Polling interval of `gh issue list` (`1m`–`24h`). |
+| `triggers[].github_issues.authors` | list of strings | all | Only issues opened by these users (GitHub login; Azure DevOps: e-mail address). Recommended for public repositories. |
+| `triggers[].github_issues.interval` | duration | `5m` | Polling interval at the provider (`1m`–`24h`). |
 | `triggers[].github_issues.comment` | bool | `true` | Comment on the issue when the run starts and ends. |
+| `triggers[].github_issues.states` | list of strings | all open | Azure DevOps only: work item states, e.g. `[New, Active]`. Default: all except `Closed`, `Done`, `Removed`, `Resolved`. |
+| `triggers[].github_issues.types` | list of strings | all | Azure DevOps only: work item types, e.g. `[User Story, Bug]`. |
+| `triggers[].issues.label` | string | – | Provider-neutral name of `github_issues` (same fields; use one of the two): GitHub label or Azure DevOps tag. |
+| `triggers[].issues.authors` | list of strings | all | Like `github_issues.authors`; for Azure DevOps the unique name (e-mail address) of the creator. |
+| `triggers[].issues.states` | list of strings | all open | Like `github_issues.states`. |
+| `triggers[].issues.types` | list of strings | all | Like `github_issues.types`. |
+| `triggers[].issues.interval` | duration | `5m` | Like `github_issues.interval`. |
+| `triggers[].issues.comment` | bool | `true` | Like `github_issues.comment`. |
 | `triggers[].schedule.cron` | string | – | Cron expression with 5 fields or `@daily`, `@hourly`, …, in the system time zone. |
 | `triggers[].schedule.catch_up` | bool | `true` | After the daemon was off, run the last missed date (only the last one). |
 
-Each trigger has exactly one of `github_issues` and `schedule`; at most 20 triggers per project.
+Each trigger has exactly one of `issues` (or `github_issues`) and `schedule`; at most 20 triggers per project.
 
 **Approval rules** are `Tool` or `Tool(pattern)`:
 

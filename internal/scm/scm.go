@@ -104,8 +104,12 @@ type MergeOptions struct {
 
 // IssueQuery selects open issues.
 type IssueQuery struct {
+	// Label is the GitHub label or the Azure DevOps tag.
 	Label string
 	Limit int
+	// States and Types only exist for Azure DevOps work items (empty: all open states, all
+	// types).
+	States, Types []string
 }
 
 // Issue is an open issue (or work item).
