@@ -310,3 +310,33 @@ func TestEgress(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestDecisionsAreAudited(t *testing.T) {
+	f := newFixture(t, time.Minute, nil)
+	ctx := context.Background()
+	gate := &store.Approval{ProjectID: "p1", WorkspaceID: "wl", Title: "Approve plan", Detail: []byte(`{}`)}
+	if err := f.svc.RequestGate(ctx, gate, func(*store.Approval) {}); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.svc.DecideByPolicy(ctx, gate.ID, "risk low"); err != nil {
+		t.Fatal(err)
+	}
+	other := &store.Approval{ProjectID: "p1", WorkspaceID: "wl", Title: "Approve PR", Detail: []byte(`{}`)}
+	if err := f.svc.RequestGate(ctx, other, func(*store.Approval) {}); err != nil {
+		t.Fatal(err)
+	}
+	alice := store.WithAuditActor(ctx, store.AuditActor{Kind: store.ActorUser, Name: "alice", IP: "192.0.2.1"})
+	if _, err := f.svc.DecideBy(alice, other.ID, store.DecisionDeny, "no", "user:alice"); err != nil {
+		t.Fatal(err)
+	}
+	es, err := f.st.ListAudit(ctx, store.AuditFilter{Action: "approval.decide"})
+	if err != nil || len(es) != 2 {
+		t.Fatalf("entries %+v, %v", es, err)
+	}
+	if es[0].Actor != "alice" || es[0].IP != "192.0.2.1" || !strings.Contains(string(es[0].Details), `"decision":"deny"`) {
+		t.Errorf("user decision %+v %s", es[0], es[0].Details)
+	}
+	if es[1].ActorKind != store.ActorPolicy || es[1].Object != "approval:"+gate.ID || es[1].ProjectID != "p1" {
+		t.Errorf("policy decision %+v", es[1])
+	}
+}

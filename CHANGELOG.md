@@ -8,6 +8,14 @@ section of each version as release notes.
 
 ### Added
 
+- **Audit log** (#144, ADR-043): who did what – logins (also failed ones), users, members, tokens,
+  credentials (never their values), deliveries, approvals including those of the auto-merge
+  policy, network exceptions, started agents and runs – with user, IP and project. Admins see it
+  under **Audit**, maintainers for their projects; filter and export as JSON lines
+  (`GET /api/audit`). Kept for `audit.retention` (default one year).
+
+### Added
+
 - **Four-eyes rule for factory gates** (#169): with `approvals.require_other_user: true` in
   `.ade/project.yaml` the user who started a run can't approve its gates; admins can approve
   anyway with a confirmation, which is logged.

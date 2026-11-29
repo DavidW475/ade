@@ -757,3 +757,20 @@ ones as *superseded by ADR-xxx* instead of deleting them.
   or turn on `remote.share_host_credentials`. Pushing to the URL instead of the remote leaves the
   main repository's remote-tracking branches unchanged. Issue triggers (listing issues,
   comments) keep using the host's login.
+
+## ADR-043: Audit log from the API layer
+
+- **Context:** with several users and automatic merges it must be traceable who did what (#144).
+- **Decision:** an append-only table `audit_log` (time, actor kind and name, action, object,
+  project, details JSON, IP), without foreign keys so entries outlive what they name. The API
+  records the routes in `auditActions` once their handler answered with 2xx, with the principal
+  as actor (user, token, owner), the client IP and the project resolved before the handler;
+  handlers add details (`auditNote`), never request bodies, so no secret can end up there.
+  Logins are recorded in their handlers (also failed ones). Approval decisions are recorded by
+  the approval service, so those of the auto-merge policy are included; the request's actor
+  reaches it through the context. Auto-merges are recorded by the factory with the policy as
+  actor. `GET /api/audit` shows everything to admins and a project's entries to its maintainers,
+  `format=jsonl` exports. A daily cleanup deletes entries older than `audit.retention` (1 year).
+- **Consequences:** a new security-relevant route needs an entry in `auditActions` (a test checks
+  that every entry names an existing route, not the reverse). Changes to `.ade/project.yaml` are
+  not detected (they come with the repository's history).

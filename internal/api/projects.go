@@ -54,6 +54,9 @@ func (s *Server) handleAddProject(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.opts.Logger.Info("project registered", "id", p.ID, "name", p.Name, "path", p.RepoPath)
+	auditNote(r, "object", "project:"+p.ID)
+	auditNote(r, "project_id", p.ID)
+	auditNote(r, "path", p.RepoPath)
 	writeJSON(w, http.StatusCreated, p)
 }
 

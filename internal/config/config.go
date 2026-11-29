@@ -40,6 +40,8 @@ type Config struct {
 	Sandbox Sandbox `yaml:"sandbox"`
 	// Approvals configures approvals.
 	Approvals Approvals `yaml:"approvals"`
+	// Audit configures the audit log (#144).
+	Audit Audit `yaml:"audit"`
 	// Models maps aliases (e.g. "opus") to a provider and model ID (doc/factory.md#4-models-and-providers).
 	Models map[string]Model `yaml:"models"`
 	// Pricing extends or overrides the built-in prices; the key is a model ID or its prefix
@@ -204,6 +206,15 @@ type Approvals struct {
 	Timeout time.Duration `yaml:"timeout"`
 }
 
+// DefaultAuditRetention is how long the audit log keeps entries.
+const DefaultAuditRetention = 365 * 24 * time.Hour
+
+// Audit configures the audit log.
+type Audit struct {
+	// Retention is how long entries are kept (at least a day).
+	Retention time.Duration `yaml:"retention"`
+}
+
 // Sandbox configures the Docker sandbox (doc/sandbox.md).
 type Sandbox struct {
 	// Image is the default image (empty: ghcr.io/davidw475/ade-agent-base matching the ADE
@@ -355,6 +366,7 @@ func Default() (*Config, error) {
 		Defaults:      Defaults{Adapter: "claude", Sandbox: true},
 		IDE:           IDE{IdleTimeout: DefaultIDEIdleTimeout},
 		Approvals:     Approvals{Timeout: DefaultApprovalTimeout},
+		Audit:         Audit{Retention: DefaultAuditRetention},
 		Models:        map[string]Model{},
 		Pricing:       map[string]Price{},
 		MCP:           map[string]MCPServer{},
@@ -455,6 +467,9 @@ func (c *Config) validate() error {
 	}
 	if strings.HasPrefix(c.Sandbox.Image, "-") || strings.ContainsAny(c.Sandbox.Image, " \t\n") {
 		return fmt.Errorf("sandbox.image %q: invalid image name", c.Sandbox.Image)
+	}
+	if c.Audit.Retention < 24*time.Hour {
+		return fmt.Errorf("audit.retention %s: at least 24h", c.Audit.Retention)
 	}
 	if c.IDE.IdleTimeout < time.Minute {
 		return fmt.Errorf("ide.idle_timeout %s: at least 1m", c.IDE.IdleTimeout)

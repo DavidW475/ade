@@ -802,6 +802,36 @@ export interface MyUsage {
   prices_as_of: string;
 }
 
+/** An entry of the audit log (GET /api/audit, #144). */
+export interface AuditEntry {
+  id: number;
+  ts: string;
+  actor_kind: "user" | "token" | "owner" | "policy" | "system";
+  actor?: string;
+  action: string;
+  object?: string;
+  project_id?: string;
+  details?: Record<string, unknown>;
+  ip?: string;
+}
+
+export interface AuditQuery {
+  project_id?: string;
+  actor?: string;
+  action?: string;
+  before?: number;
+  limit?: number;
+}
+
+/** URL of the audit log with the filter (format=jsonl: export). */
+export function auditURL(q: AuditQuery, format?: "jsonl"): string {
+  const p = new URLSearchParams();
+  for (const [k, v] of Object.entries(q)) if (v !== undefined && v !== "") p.set(k, String(v));
+  if (format) p.set("format", format);
+  const qs = p.toString();
+  return `/api/audit${qs ? `?${qs}` : ""}`;
+}
+
 /** Login state: user is undefined for the machine's owner (local login without an account). */
 export interface SessionState {
   authenticated: boolean;
@@ -994,6 +1024,7 @@ export const api = {
     const qs = q.toString();
     return request<Approval[]>("GET", `/api/approvals${qs ? `?${qs}` : ""}`);
   },
+  audit: (q: AuditQuery) => request<AuditEntry[]>("GET", auditURL(q)),
   decideApproval: (id: string, decision: ApprovalDecision, reason?: string, override?: boolean) =>
     request<Approval>("POST", `/api/approvals/${encodeURIComponent(id)}`, { decision, reason, override: override || undefined }),
   addEgressGrant: (workspaceId: string, rule: string, scope: "workspace" | "project") =>

@@ -55,6 +55,9 @@ type Options struct {
 	Approvals *approval.Service
 	// Usage returns costs and tokens (optional; without it GET /api/usage is missing).
 	Usage UsageStore
+	// Audit is the audit log (optional; without it nothing is recorded and GET /api/audit is
+	// missing).
+	Audit AuditStore
 	// Runs is the factory runner (optional; without it /api/factories and /api/runs are missing).
 	Runs *factory.Runner
 	// Triggers are the factories' triggers (optional).
@@ -137,6 +140,7 @@ func New(opts Options) *Server {
 	s.routesCredentials(mux)
 	s.routesTriggers(mux)
 	s.routesUpdate(mux)
+	s.routesAudit(mux)
 	unknown := func(w http.ResponseWriter, _ *http.Request) {
 		writeError(w, http.StatusNotFound, "unknown API path")
 	}
@@ -266,6 +270,7 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		s.logins.fail(ip)
 		s.opts.Logger.Warn("login with an invalid or expired ticket", "remote", r.RemoteAddr)
+		s.auditLogin(r, "", true, map[string]any{"method": "link"})
 		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 		w.WriteHeader(http.StatusUnauthorized)
 		_, _ = w.Write([]byte("Login link invalid or expired.\nPlease run `ade start` again.\n"))
@@ -282,6 +287,7 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 		SameSite: http.SameSiteStrictMode,
 	})
 	s.opts.Logger.Info("browser logged in", "remote", r.RemoteAddr)
+	s.auditLogin(r, "", false, map[string]any{"method": "link"})
 	// The redirect removes the ticket from the address bar and the history.
 	http.Redirect(w, r, safeNext(r.URL.Query().Get("next")), http.StatusSeeOther) //nolint:gosec // G710: safeNext only allows local paths
 }
@@ -338,11 +344,11 @@ func (s *Server) requireAuth(h http.HandlerFunc) http.HandlerFunc {
 			writeError(w, http.StatusUnauthorized, "not logged in – run `ade start`")
 			return
 		}
-		r = r.WithContext(withPrincipal(r.Context(), p))
+		r = r.WithContext(store.WithAuditActor(withPrincipal(r.Context(), p), auditActor(p, r)))
 		if r, ok = s.authorize(w, r, p); !ok {
 			return
 		}
-		h(w, r)
+		s.audited(w, r, h)
 	}
 }
 

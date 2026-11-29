@@ -136,6 +136,8 @@ func (s *Server) handleAddGrant(w http.ResponseWriter, r *http.Request) {
 		s.writeAppError(w, err)
 		return
 	}
+	auditNote(r, "rule", req.Rule)
+	auditNote(r, "scope", req.Scope)
 	writeJSON(w, http.StatusCreated, g)
 }
 

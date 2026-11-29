@@ -175,7 +175,28 @@ func (s *Service) finishBy(ctx context.Context, id, status, decision, reason, by
 		close(w.done)
 	}
 	s.log.Info("approval decided", "id", id, "status", status, "decision", decision, "by", by)
+	if status == store.ApprovalApproved || status == store.ApprovalDenied {
+		s.audit(ctx, a, by)
+	}
 	return a, nil
+}
+
+// audit records a decision in the audit log (#144): by the user of the request (the API puts
+// them into ctx), or by the auto_merge policy.
+func (s *Service) audit(ctx context.Context, a *store.Approval, by string) {
+	if by == store.DecidedByPolicy {
+		ctx = store.WithAuditActor(ctx, store.AuditActor{Kind: store.ActorPolicy})
+	}
+	details := map[string]any{"kind": a.Kind, "decision": a.Decision, "title": a.Title}
+	if a.Reason != "" {
+		details["reason"] = a.Reason
+	}
+	if a.WorkspaceID != "" {
+		details["workspace"] = a.WorkspaceID
+	}
+	if err := s.opts.Store.Audit(ctx, "approval.decide", "approval:"+a.ID, a.ProjectID, details); err != nil {
+		s.log.Error("write audit log", "approval", a.ID, "err", err)
+	}
 }
 
 // wait waits for the decision. If ctx ends first, it returns ctx.Err().

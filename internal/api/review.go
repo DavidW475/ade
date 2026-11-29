@@ -87,6 +87,7 @@ func (s *Server) handlePullRequest(w http.ResponseWriter, r *http.Request) {
 		s.writeAppError(w, err)
 		return
 	}
+	auditNote(r, "pr", ws.PRURL)
 	writeJSON(w, http.StatusOK, ws)
 }
 
