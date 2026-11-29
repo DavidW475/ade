@@ -16,6 +16,7 @@ import (
 
 	"github.com/DavidW475/ade/internal/approval"
 	"github.com/DavidW475/ade/internal/git"
+	"github.com/DavidW475/ade/internal/risk"
 	"github.com/DavidW475/ade/internal/scm"
 )
 
@@ -44,6 +45,8 @@ type Config struct {
 	Triggers []Trigger `yaml:"triggers" json:"triggers,omitempty"`
 	// SCM sets the provider if the remote URL doesn't reveal it (M13).
 	SCM *scm.Override `yaml:"scm" json:"scm,omitempty"`
+	// Risk tunes the risk assessment of changes (M14).
+	Risk *risk.Config `yaml:"risk" json:"risk,omitempty"`
 }
 
 // Budget are cost limits in USD; 0 means no limit.
@@ -132,6 +135,9 @@ func (c *Config) validate(ctx context.Context) string {
 		return msg
 	}
 	if msg := c.SCM.Validate(); msg != "" {
+		return msg
+	}
+	if msg := c.Risk.Validate(); msg != "" {
 		return msg
 	}
 	if b := c.Budget; b != nil {

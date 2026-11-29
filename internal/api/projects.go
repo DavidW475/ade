@@ -24,6 +24,7 @@ func (s *Server) routesProjects(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/workspaces/{id}", s.requireAuth(s.handleGetWorkspace))
 	mux.HandleFunc("DELETE /api/workspaces/{id}", s.requireAuth(s.handleDeleteWorkspace))
 	mux.HandleFunc("GET /api/workspaces/{id}/diff", s.requireAuth(s.handleWorkspaceDiff))
+	mux.HandleFunc("GET /api/workspaces/{id}/risk", s.requireAuth(s.handleWorkspaceRisk))
 }
 
 func (s *Server) handleListProjects(w http.ResponseWriter, r *http.Request) {
@@ -137,6 +138,15 @@ func (s *Server) handleWorkspaceDiff(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, d)
+}
+
+func (s *Server) handleWorkspaceRisk(w http.ResponseWriter, r *http.Request) {
+	a, err := s.opts.Workspaces.Risk(r.Context(), r.PathValue("id"))
+	if err != nil {
+		s.writeAppError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, a)
 }
 
 // decodeBody reads a JSON body (at most 1 MiB, no unknown fields).

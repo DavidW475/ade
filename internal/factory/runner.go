@@ -21,6 +21,7 @@ import (
 	"github.com/DavidW475/ade/internal/apperr"
 	"github.com/DavidW475/ade/internal/project"
 	"github.com/DavidW475/ade/internal/provider"
+	"github.com/DavidW475/ade/internal/risk"
 	"github.com/DavidW475/ade/internal/store"
 	"github.com/DavidW475/ade/internal/workspace"
 )
@@ -556,7 +557,7 @@ func (r *Runner) step(ctx context.Context, run *store.Run) (more bool, err error
 		return true, r.next(ctx, run)
 	case st.Status == store.StepPending:
 		if def.When != "" && st.Kind != KindDecision {
-			ok, err := r.cond(run, &f, def.When)
+			ok, err := r.cond(ctx, run, &f, def.When)
 			if err != nil {
 				return false, err
 			}
@@ -825,7 +826,7 @@ func (r *Runner) stepGroup(ctx context.Context, run *store.Run, f *Factory) (boo
 		switch m.Status {
 		case store.StepPending:
 			if def.When != "" {
-				ok, err := r.cond(run, f, def.When)
+				ok, err := r.cond(ctx, run, f, def.When)
 				if err != nil {
 					return false, &stepError{m.Name, err}
 				}
@@ -1075,13 +1076,21 @@ func (f *Factory) step(name string) *Step {
 }
 
 // cond evaluates a condition over the latest structured artifacts.
-func (r *Runner) cond(run *store.Run, f *Factory, src string) (bool, error) {
+func (r *Runner) cond(ctx context.Context, run *store.Run, f *Factory, src string) (bool, error) {
 	e, err := ParseExpr(src)
 	if err != nil {
 		return false, fmt.Errorf("condition %q: %w", src, err)
 	}
 	var readErr error
 	ok := e.Eval(func(step string) (any, bool) {
+		if step == RiskStep {
+			a, err := r.assessRisk(ctx, run, f)
+			if err != nil {
+				readErr = err
+				return nil, false
+			}
+			return map[string]any{"level": a.Level, "score": float64(a.Score)}, true
+		}
 		def := f.step(step)
 		if def == nil || f.Roles[def.Role] == nil {
 			return nil, false
@@ -1120,7 +1129,7 @@ func (r *Runner) cond(run *store.Run, f *Factory, src string) (bool, error) {
 // decide runs a decision: condition false → continue, true → jump back, as long as
 // max_iterations is not reached.
 func (r *Runner) decide(ctx context.Context, run *store.Run, f *Factory, st store.RunStep, def *Step) (bool, error) {
-	yes, err := r.cond(run, f, def.When)
+	yes, err := r.cond(ctx, run, f, def.When)
 	if err != nil {
 		return false, err
 	}
@@ -1243,13 +1252,14 @@ type gateDetail struct {
 	// version that exists at the time the gate opens.
 	Show []shownArtifact `json:"show,omitempty"`
 	// Key facts for the decision; each is only set if known. All for display only.
-	Verdict   *gateVerdict `json:"verdict,omitempty"`
-	Tests     *gateTests   `json:"tests,omitempty"`
-	Diff      *gateDiff    `json:"diff,omitempty"`
-	Pass      int          `json:"pass,omitempty"`
-	MaxPasses int          `json:"max_passes,omitempty"`
-	CostUSD   float64      `json:"cost_usd,omitempty"`
-	BudgetUSD float64      `json:"budget_usd,omitempty"`
+	Risk      *risk.Assessment `json:"risk,omitempty"`
+	Verdict   *gateVerdict     `json:"verdict,omitempty"`
+	Tests     *gateTests       `json:"tests,omitempty"`
+	Diff      *gateDiff        `json:"diff,omitempty"`
+	Pass      int              `json:"pass,omitempty"`
+	MaxPasses int              `json:"max_passes,omitempty"`
+	CostUSD   float64          `json:"cost_usd,omitempty"`
+	BudgetUSD float64          `json:"budget_usd,omitempty"`
 }
 
 type shownArtifact struct {
@@ -1275,6 +1285,49 @@ type gateDiff struct {
 	Files     int `json:"files"`
 	Additions int `json:"additions"`
 	Deletions int `json:"deletions"`
+}
+
+// assessRisk assesses the changes of the run's workspace, raises the level by the "risk" field
+// of the latest structured artifacts (an agent can only raise it) and stores the result as the
+// artifact risk.json.
+func (r *Runner) assessRisk(ctx context.Context, run *store.Run, f *Factory) (*risk.Assessment, error) {
+	a, err := r.opts.Workspaces.Risk(ctx, run.WorkspaceID)
+	if err != nil {
+		return nil, fmt.Errorf("risk assessment: %w", err)
+	}
+	if f != nil {
+		seen := map[string]bool{}
+		for _, ex := range run.Executions() {
+			role := f.Roles[ex.Role]
+			if role == nil || ex.Status != store.StepDone || seen[ex.Output] {
+				continue
+			}
+			out := role.OutputSpec()
+			if !out.Structured() {
+				continue
+			}
+			seen[ex.Output] = true
+			data, err := os.ReadFile(r.artifactPath(run.ID, out.Name))
+			if err != nil {
+				continue
+			}
+			var v struct {
+				Risk string `json:"risk"`
+			}
+			if json.Unmarshal(data, &v) == nil && v.Risk != "" {
+				a.Raise(strings.ToLower(v.Risk), out.Name)
+			}
+		}
+	}
+	data, _ := json.MarshalIndent(a, "", "  ")
+	iteration := 1
+	if run.Current < len(run.Steps) {
+		iteration = max(run.Steps[run.Current].Iteration, 1)
+	}
+	if err := r.writeArtifact(run.ID, RiskArtifact, iteration, string(data)); err != nil {
+		r.log.Warn("store risk assessment", "run", run.ID, "err", err)
+	}
+	return a, nil
 }
 
 // sensitive returns the changed sensitive files in the run's workspace.
@@ -1389,6 +1442,11 @@ func (r *Runner) openGate(ctx context.Context, run *store.Run, def *Step, st sto
 		}
 		r.gateFacts(run, &f, &d)
 		d.Pass, d.MaxPasses = gatePass(run, &f, def, st)
+	}
+	if a, err := r.assessRisk(ctx, run, &f); err != nil {
+		r.log.Warn("gate: risk not assessable", "run", run.ID, "err", err)
+	} else {
+		d.Risk = a
 	}
 	detail, _ := json.Marshal(d)
 	a := &store.Approval{

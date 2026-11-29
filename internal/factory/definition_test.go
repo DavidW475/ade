@@ -106,6 +106,12 @@ func TestShowValid(t *testing.T) {
 	}
 }
 
+func TestRiskCondition(t *testing.T) {
+	if _, err := Parse("x.yaml", []byte(minimal+"  - { step: g, gate: human, when: \"risk.level != 'low' || risk.score > 10\" }\n"), nil); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestParseValid(t *testing.T) {
 	f, err := Parse("x.yaml", []byte(minimal), nil)
 	if err != nil {
@@ -160,6 +166,9 @@ flow:
 		"when Syntax":           {minimal + "  - { step: d, when: \"one.x = 1\", goto: one }\n", "write comparisons with =="},
 		"when later":            {strings.Replace(minimal, "  - { step: one, role: a }\n", "  - { step: one, role: a, when: \"two.x == 1\" }\n", 1), "is not an earlier step"},
 		"when unknown":          {minimal + "  - { step: d, when: \"zz.x == 1\", goto: one }\n", "step zz does not exist"},
+		"risk field":            {minimal + "  - { step: d, when: \"risk.color == 'red'\", goto: one }\n", "risk has no field color"},
+		"risk step":             {minimal + "  - { step: risk, gate: human }\n", "reserved"},
+		"risk artifact":         {strings.Replace(minimal, "outputs: [plan.md]", "outputs: [risk.json]", 1), "reserved"},
 		"decision without when": {minimal + "  - { step: d, goto: one }\n", "needs a condition"},
 		"when without goto":     {minimal + "  - { step: d, when: \"one.x == 1\" }\n", "needs goto"},
 		"goto forward":          {strings.ReplaceAll(minimal, "plan.md", "p.json") + "  - { step: d, when: \"one.x\", goto: d }\n", "only jumps back"},

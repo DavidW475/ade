@@ -19,6 +19,7 @@ import (
 	"github.com/DavidW475/ade/internal/apperr"
 	"github.com/DavidW475/ade/internal/approval"
 	"github.com/DavidW475/ade/internal/project"
+	"github.com/DavidW475/ade/internal/risk"
 	"github.com/DavidW475/ade/internal/store"
 	"github.com/DavidW475/ade/internal/workspace"
 )
@@ -549,6 +550,34 @@ func TestGateShowsSensitive(t *testing.T) {
 	if d.Unattended || len(d.Sensitive) != 1 || d.Sensitive[0] != ".github/actions/a/action.yml" {
 		t.Fatalf("Gate %+v", d)
 	}
+	if d.Risk == nil || d.Risk.Level != risk.Critical {
+		t.Fatalf("risk %+v", d.Risk)
+	}
+	data, err := os.ReadFile(filepath.Join(e.dataDir, "runs", v.ID, RiskArtifact))
+	if err != nil || !strings.Contains(string(data), `"critical_paths"`) {
+		t.Fatalf("risk.json %s %v", data, err)
+	}
+}
+
+func TestGateRiskRaisedByAgent(t *testing.T) {
+	e := setup(t)
+	e.answer("test", "Done:\n```json\n{\"passed\": 4, \"failed\": 0, \"summary\": \"ok\", \"risk\": \"High\"}\n```")
+	v, err := e.runner.Start(e.ctx, StartRequest{ProjectID: e.project.ID, Factory: "g", Task: "Z"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	gate := e.waitStep(v.ID, "final", store.StepWaiting)
+	ga, err := e.st.GetApproval(e.ctx, gate.ApprovalID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var gd gateDetail
+	if err := json.Unmarshal(ga.Detail, &gd); err != nil {
+		t.Fatal(err)
+	}
+	if gd.Risk == nil || gd.Risk.Level != risk.High || gd.Risk.Reasons[len(gd.Risk.Reasons)-1].Detail != "test.json rates the risk high" {
+		t.Fatalf("risk %+v", gd.Risk)
+	}
 }
 
 func TestRunStartErrors(t *testing.T) {
@@ -853,7 +882,8 @@ const testSchema = `{
   "properties": {
     "passed": {"type": "integer", "minimum": 0},
     "failed": {"type": "integer", "minimum": 0},
-    "summary": {"type": "string"}
+    "summary": {"type": "string"},
+    "risk": {"type": "string"}
   },
   "additionalProperties": false
 }`
