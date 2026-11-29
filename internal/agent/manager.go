@@ -461,12 +461,15 @@ func (m *Manager) Input(ctx context.Context, id, text string) (*View, error) {
 		r.mu.Lock()
 		prev := r.status
 		r.mu.Unlock()
+		// The message, too: a fast agent's answer could otherwise land in the timeline before
+		// the instruction it answers.
 		r.setStatus(store.SessionRunning, "")
+		m.emit(id, adapter.TypeMessage, adapter.Message{Role: "user", Text: text})
 		if err := r.send(a, text); err != nil {
 			r.setStatus(prev, "")
+			m.emit(id, adapter.TypeError, adapter.Error{Message: "instruction not delivered: " + err.Error()})
 			return nil, err
 		}
-		m.emit(id, adapter.TypeMessage, adapter.Message{Role: "user", Text: text})
 		return m.Get(ctx, id)
 	}
 
