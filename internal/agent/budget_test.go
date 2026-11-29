@@ -303,12 +303,12 @@ func TestUserBudgetPausesAndCountsOnlyTheUser(t *testing.T) {
 		t.Errorf("allowances after approval = %+v", got)
 	}
 
-	// bob has no budget: his session runs despite his costs.
-	e.fake.Argv = []string{"sh", "-c", `echo '` + costLine(adapter.Cost{TurnUSD: 1}) + `'; echo '{"type":"turn_done"}'; exec cat`}
+	// bob has no budget: his session runs despite his costs. (Same command: alice's session
+	// is resuming in the background.)
 	s2 := e.start(StartRequest{Task: "y", CreatedBy: "bob"})
 	e.waitStatus(s2.ID, store.SessionIdle)
 	byUser, err := e.st.UsageByUser(e.ctx, store.UsageFilter{Since: store.MonthStart(time.Now())})
-	if err != nil || !near(byUser["bob"].CostUSD, 51) || !near(byUser[""].CostUSD, 50) {
+	if err != nil || !near(byUser["bob"].CostUSD, 56) || !near(byUser[""].CostUSD, 50) {
 		t.Fatalf("UsageByUser = %+v, %v", byUser, err)
 	}
 }
