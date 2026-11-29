@@ -113,11 +113,14 @@ func WorktreeDiff(ctx context.Context, w Worktree, base string, withPatch bool) 
 // /tmp) and prints its path. Without an index only the path remains; git then starts empty.
 const remoteTempIndex = `f=$(mktemp /tmp/ade-index-XXXXXX) || exit 1
 i=$(git rev-parse --git-path index) || exit 1
-cp -- "$i" "$f" 2>/dev/null || rm -f -- "$f"
+cp -p -- "$i" "$f" 2>/dev/null || rm -f -- "$f"
 printf '%s' "$f"`
 
 // tempIndex copies the repository's index into a temporary file. The copy saves git add
-// from rehashing unchanged files.
+// from rehashing unchanged files. It keeps the index's modification time: git treats entries
+// that changed in the same second as the index was written as "racily clean" and rehashes
+// them – with a fresh mtime the copy would hide such a change (same size, same second) and the
+// diff would contain the old blob.
 func tempIndex(ctx context.Context, w Worktree) (string, func(), error) {
 	if w.Runner != nil {
 		run := func(argv ...string) ([]byte, error) {
@@ -154,13 +157,24 @@ func tempIndex(ctx context.Context, w Worktree) (string, func(), error) {
 	}
 	cleanup := func() { _ = os.Remove(tmp.Name()) }
 	if src, err := os.Open(gitIndex); err == nil {
+		info, statErr := src.Stat()
 		_, err = io.Copy(tmp, src)
 		_ = src.Close()
+		if err == nil {
+			err = statErr
+		}
+		if err == nil {
+			err = tmp.Close()
+		}
+		if err == nil {
+			err = os.Chtimes(tmp.Name(), info.ModTime(), info.ModTime())
+		}
 		if err != nil {
 			_ = tmp.Close()
 			cleanup()
 			return "", nil, err
 		}
+		return tmp.Name(), cleanup, nil
 	} else {
 		// Without an index (fresh repository) git starts with an empty index; an empty file
 		// would be invalid.
