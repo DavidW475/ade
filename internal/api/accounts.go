@@ -11,6 +11,7 @@ import (
 
 	"github.com/DavidW475/ade/internal/account"
 	"github.com/DavidW475/ade/internal/apperr"
+	"github.com/DavidW475/ade/internal/project"
 	"github.com/DavidW475/ade/internal/store"
 )
 
@@ -400,6 +401,9 @@ func (s *Server) handleCreateUser(w http.ResponseWriter, r *http.Request) {
 type UpdateUserRequest struct {
 	Role     *string `json:"role,omitempty"`
 	Disabled *bool   `json:"disabled,omitempty"`
+	// DailyBudgetUSD and MonthlyBudgetUSD set the user's budgets in USD (0: none, #142).
+	DailyBudgetUSD   *float64 `json:"daily_budget_usd,omitempty"`
+	MonthlyBudgetUSD *float64 `json:"monthly_budget_usd,omitempty"`
 }
 
 func (s *Server) handleUpdateUser(w http.ResponseWriter, r *http.Request) {
@@ -428,6 +432,19 @@ func (s *Server) handleUpdateUser(w http.ResponseWriter, r *http.Request) {
 			s.writeAppError(w, err)
 			return
 		}
+	}
+	if in.DailyBudgetUSD != nil || in.MonthlyBudgetUSD != nil {
+		for name, v := range map[string]*float64{"daily_budget_usd": in.DailyBudgetUSD, "monthly_budget_usd": in.MonthlyBudgetUSD} {
+			if v != nil && (*v < 0 || *v > project.MaxBudgetUSD || *v != *v) {
+				s.writeAppError(w, apperr.Invalid("%s: between 0 and %.0f", name, project.MaxBudgetUSD))
+				return
+			}
+		}
+		if err := s.opts.Accounts.SetBudgets(r.Context(), u.ID, in.DailyBudgetUSD, in.MonthlyBudgetUSD); err != nil {
+			s.writeAppError(w, err)
+			return
+		}
+		s.opts.Logger.Info("user budgets changed", "user", u.Name, "by", PrincipalOf(r).Name())
 	}
 	u, err = s.opts.Users.FindUser(r.Context(), u.ID)
 	if err != nil {

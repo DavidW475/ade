@@ -16,20 +16,23 @@ const (
 
 // Usage is a reported token usage.
 type Usage struct {
-	ID               int64     `json:"id"`
-	TS               time.Time `json:"ts"`
-	ProjectID        string    `json:"project_id"`
-	WorkspaceID      string    `json:"workspace_id"`
-	SessionID        string    `json:"session_id,omitempty"`
-	Source           string    `json:"source"`
-	Provider         string    `json:"provider,omitempty"`
-	Model            string    `json:"model,omitempty"`
-	InputTokens      int64     `json:"input_tokens"`
-	OutputTokens     int64     `json:"output_tokens"`
-	CacheReadTokens  int64     `json:"cache_read_tokens"`
-	CacheWriteTokens int64     `json:"cache_write_tokens"`
-	CostUSD          float64   `json:"cost_usd"`
-	Priced           bool      `json:"priced"`
+	ID          int64     `json:"id"`
+	TS          time.Time `json:"ts"`
+	ProjectID   string    `json:"project_id"`
+	WorkspaceID string    `json:"workspace_id"`
+	SessionID   string    `json:"session_id,omitempty"`
+	// User is the name of the user whose session caused the usage ('' = owner, daemon,
+	// trigger or not attributable).
+	User             string  `json:"user,omitempty"`
+	Source           string  `json:"source"`
+	Provider         string  `json:"provider,omitempty"`
+	Model            string  `json:"model,omitempty"`
+	InputTokens      int64   `json:"input_tokens"`
+	OutputTokens     int64   `json:"output_tokens"`
+	CacheReadTokens  int64   `json:"cache_read_tokens"`
+	CacheWriteTokens int64   `json:"cache_write_tokens"`
+	CostUSD          float64 `json:"cost_usd"`
+	Priced           bool    `json:"priced"`
 }
 
 // AddUsage stores a usage and adds it to the session (if set) – in one transaction, so
@@ -44,10 +47,10 @@ func (s *Store) AddUsage(ctx context.Context, u *Usage) error {
 		u.TS = time.Now()
 	}
 	res, err := tx.ExecContext(ctx, `INSERT INTO usage (ts, project_id, workspace_id, session_id, source, provider, model,
-		input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, cost_usd, priced)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, cost_usd, priced, user_name)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		u.TS.UTC().Format(timeLayout), u.ProjectID, u.WorkspaceID, u.SessionID, u.Source, u.Provider, u.Model,
-		u.InputTokens, u.OutputTokens, u.CacheReadTokens, u.CacheWriteTokens, u.CostUSD, u.Priced)
+		u.InputTokens, u.OutputTokens, u.CacheReadTokens, u.CacheWriteTokens, u.CostUSD, u.Priced, u.User)
 	if isForeignKeyViolation(err) {
 		return fmt.Errorf("store usage: project %s unknown", u.ProjectID)
 	}
@@ -97,6 +100,8 @@ type UsageFilter struct {
 	ProjectID   string
 	WorkspaceID string
 	SessionID   string
+	// User filters by the user's name.
+	User string
 	// Since: only entries from this point in time.
 	Since time.Time
 }
@@ -112,6 +117,9 @@ func (f UsageFilter) where() (string, []any) {
 	}
 	if f.SessionID != "" {
 		where, args = append(where, "session_id = ?"), append(args, f.SessionID)
+	}
+	if f.User != "" {
+		where, args = append(where, "user_name = ?"), append(args, f.User)
 	}
 	if !f.Since.IsZero() {
 		where, args = append(where, "ts >= ?"), append(args, f.Since.UTC().Format(timeLayout))
@@ -145,6 +153,16 @@ func (s *Store) UsageByWorkspace(ctx context.Context, projectID string) (map[str
 	return s.usageGrouped(ctx, "workspace_id", UsageFilter{ProjectID: projectID})
 }
 
+// UsageByUser returns the sums per user name (” = without user) of the filter.
+func (s *Store) UsageByUser(ctx context.Context, f UsageFilter) (map[string]UsageTotal, error) {
+	return s.usageGrouped(ctx, "user_name", f)
+}
+
+// UsageByProjectOf returns the sums per project of the filter (e.g. of one user).
+func (s *Store) UsageByProjectOf(ctx context.Context, f UsageFilter) (map[string]UsageTotal, error) {
+	return s.usageGrouped(ctx, "project_id", f)
+}
+
 func (s *Store) usageGrouped(ctx context.Context, col string, f UsageFilter) (map[string]UsageTotal, error) {
 	where, args := f.where()
 	//nolint:gosec // G202: col is fixed, values as parameters
@@ -174,4 +192,10 @@ func (s *Store) usageGrouped(ctx context.Context, col string, f UsageFilter) (ma
 func MonthStart(t time.Time) time.Time {
 	t = t.UTC()
 	return time.Date(t.Year(), t.Month(), 1, 0, 0, 0, 0, time.UTC)
+}
+
+// DayStart is the start of the day (UTC) of t.
+func DayStart(t time.Time) time.Time {
+	t = t.UTC()
+	return time.Date(t.Year(), t.Month(), t.Day(), 0, 0, 0, 0, time.UTC)
 }

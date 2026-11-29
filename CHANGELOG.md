@@ -6,6 +6,13 @@ section of each version as release notes.
 
 ## [Unreleased]
 
+### Added
+
+- **Budgets and costs per user** (#142, ADR-041): admins set a daily and a monthly budget per user
+  over all projects (Users page or `ade user budget --daily <usd> --monthly <usd> <name>`). When
+  one is exceeded the user's session pauses until an admin raises it. The Account page shows your
+  costs today, this month and per project; the Users page shows the monthly costs per user.
+
 ## [0.3.0] – 2026-11-29
 
 ### Added

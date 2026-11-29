@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"strconv"
 
+	"github.com/DavidW475/ade/internal/agent"
 	"github.com/DavidW475/ade/internal/approval"
 	"github.com/DavidW475/ade/internal/proxy"
 	"github.com/DavidW475/ade/internal/store"
@@ -63,10 +64,16 @@ func (s *Server) handleDecideApproval(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// Gates (factory approvals before deliveries) need maintain; tool, egress and budget
-	// approvals of agents work.
-	if cur, err := s.opts.Approvals.Get(r.Context(), r.PathValue("id")); err == nil && cur.Kind == store.ApprovalGate &&
-		!s.requireProject(w, r, permMaintain, cur.ProjectID) {
-		return
+	// approvals of agents work. A user's own budget (#142) only an admin may raise, else
+	// every user could approve their own overspending.
+	if cur, err := s.opts.Approvals.Get(r.Context(), r.PathValue("id")); err == nil {
+		if cur.Kind == store.ApprovalGate && !s.requireProject(w, r, permMaintain, cur.ProjectID) {
+			return
+		}
+		if cur.Kind == store.ApprovalBudget && userBudget(cur) && !PrincipalOf(r).Admin() {
+			writeError(w, http.StatusForbidden, "only admins may raise a user's budget")
+			return
+		}
 	}
 	a, err := s.opts.Approvals.DecideBy(r.Context(), r.PathValue("id"), req.Decision, req.Reason, PrincipalOf(r).decider())
 	if err != nil {
@@ -137,4 +144,10 @@ func (s *Server) handleDeleteGrant(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
+}
+
+// userBudget reports whether a budget approval is about a user's budget.
+func userBudget(a *store.Approval) bool {
+	var d agent.BudgetDetail
+	return json.Unmarshal(a.Detail, &d) == nil && agent.UserScoped(d.Scope)
 }

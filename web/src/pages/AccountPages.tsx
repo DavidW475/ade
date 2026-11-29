@@ -1,10 +1,10 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { useNavigate, useParams } from "react-router";
-import { accounts, type Invitation, type User } from "../api";
+import { accounts, api, type Invitation, type User } from "../api";
 import { CredentialsPanel } from "../components/credentials";
 import { Badge, Notice } from "../components/ui";
-import { errorMessage, formatTime } from "../format";
+import { errorMessage, formatTime, formatUSD } from "../format";
 import { createPasskey, passkeysSupported, getPasskey } from "../passkey";
 
 type PasskeyOptions = Parameters<typeof getPasskey>[0];
@@ -122,7 +122,8 @@ export function AccountPage() {
           {m.user.display_name || m.user.name} <Badge tone="neutral">{m.user.role}</Badge>
         </h1>
       </div>
-      <div className="sectionhead first">
+      <MyCosts />
+      <div className="sectionhead">
         <h2>Passkeys</h2>
         <button type="button" onClick={() => invite.mutate()} disabled={invite.isPending}>
           Add a passkey on another device
@@ -217,7 +218,12 @@ export function UsersPage() {
       refresh();
     },
   });
-  const update = useMutation({ mutationFn: (a: { u: User; role?: string; disabled?: boolean }) => accounts.updateUser(a.u.id, a), onSuccess: refresh });
+  const usage = useQuery({ queryKey: ["usage", "users"], queryFn: () => api.usage() });
+  const update = useMutation({
+    mutationFn: ({ u, ...change }: { u: User; role?: string; disabled?: boolean; daily_budget_usd?: number; monthly_budget_usd?: number }) =>
+      accounts.updateUser(u.id, change),
+    onSuccess: refresh,
+  });
   const invite = useMutation({ mutationFn: (u: User) => accounts.inviteUser(u.id), onSuccess: setInv });
   return (
     <>
@@ -225,8 +231,9 @@ export function UsersPage() {
         <h1>Users</h1>
       </div>
       <p className="hint pagehint">
-        Users sign in on the remote listener with passkeys. Admins manage users; members work in projects; viewers only read (project permissions follow
-        with M15).
+        Users sign in on the remote listener with passkeys. Admins manage users; members work in projects; viewers only read. Budgets limit the costs
+        of all sessions a user starts, over all projects (UTC day and month, empty: none); when one is exceeded the session pauses until an admin
+        raises it.
       </p>
       <form
         className="inline"
@@ -257,6 +264,9 @@ export function UsersPage() {
                 <th>Name</th>
                 <th>Role</th>
                 <th>Status</th>
+                <th>This month</th>
+                <th>Budget/day</th>
+                <th>Budget/month</th>
                 <th>Created</th>
                 <th />
               </tr>
@@ -275,6 +285,13 @@ export function UsersPage() {
                     </select>
                   </td>
                   <td>{u.disabled_at ? <Badge tone="bad">disabled</Badge> : <Badge tone="ok">active</Badge>}</td>
+                  <td>{usage.data?.users ? formatUSD(usage.data.users[u.name]?.cost_usd ?? 0) : "–"}</td>
+                  <td>
+                    <BudgetInput label={`Daily budget of ${u.name}`} value={u.daily_budget_usd} onSave={(v) => update.mutate({ u, daily_budget_usd: v })} />
+                  </td>
+                  <td>
+                    <BudgetInput label={`Monthly budget of ${u.name}`} value={u.monthly_budget_usd} onSave={(v) => update.mutate({ u, monthly_budget_usd: v })} />
+                  </td>
                   <td>{formatTime(u.created_at)}</td>
                   <td>
                     <button type="button" className="link" onClick={() => invite.mutate(u)}>
@@ -283,6 +300,80 @@ export function UsersPage() {
                     <button type="button" className="link" onClick={() => update.mutate({ u, disabled: !u.disabled_at })}>
                       {u.disabled_at ? "enable" : "disable"}
                     </button>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </>
+  );
+}
+
+/** A budget in USD, saved when the field loses focus (empty or 0: none). */
+function BudgetInput({ label, value, onSave }: { label: string; value?: number; onSave: (v: number) => void }) {
+  const [text, setText] = useState(value ? String(value) : "");
+  const save = () => {
+    const v = text.trim() === "" ? 0 : Number(text);
+    if (!Number.isFinite(v) || v < 0) {
+      setText(value ? String(value) : "");
+      return;
+    }
+    if (v !== (value ?? 0)) onSave(v);
+  };
+  return (
+    <input
+      type="number"
+      min={0}
+      step="any"
+      className="budget"
+      placeholder="none"
+      aria-label={label}
+      value={text}
+      onChange={(e) => setText(e.target.value)}
+      onBlur={save}
+      onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()}
+    />
+  );
+}
+
+/** The logged-in user's costs over all projects and their budgets (#142). */
+function MyCosts() {
+  const usage = useQuery({ queryKey: ["usage", "me"], queryFn: accounts.myUsage, refetchInterval: 30_000 });
+  const projects = useQuery({ queryKey: ["projects"], queryFn: api.projects });
+  if (usage.isError) return <Notice tone="bad">{errorMessage(usage.error)}</Notice>;
+  if (!usage.data) return null;
+  const u = usage.data;
+  const names = new Map(projects.data?.map((p) => [p.id, p.name]));
+  const line = (spent: number, budget?: number) => (budget ? `${formatUSD(spent)} of ${formatUSD(budget)}` : formatUSD(spent));
+  const rows = Object.entries(u.projects).sort((a, b) => b[1].cost_usd - a[1].cost_usd);
+  return (
+    <>
+      <div className="sectionhead first">
+        <h2>Your costs</h2>
+      </div>
+      <p className="hint">
+        Today: <strong>{line(u.day.cost_usd, u.daily_budget_usd)}</strong> · this month: <strong>{line(u.month.cost_usd, u.monthly_budget_usd)}</strong>
+        {!u.daily_budget_usd && !u.monthly_budget_usd && " · no budget"}. Sessions you start count, in every project (UTC; prices as of{" "}
+        {u.prices_as_of}).
+      </p>
+      {rows.length > 0 && (
+        <div className="tablewrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Project</th>
+                <th>This month</th>
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map(([id, t]) => (
+                <tr key={id}>
+                  <td>{names.get(id) ?? <span className="mono">{id}</span>}</td>
+                  <td>
+                    {formatUSD(t.cost_usd)}
+                    {t.unpriced && <span className="muted"> + unpriced tokens</span>}
                   </td>
                 </tr>
               ))}

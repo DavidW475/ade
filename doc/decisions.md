@@ -715,3 +715,24 @@ ones as *superseded by ADR-xxx* instead of deleting them.
   offered. Running sessions and runs become `interrupted` by the restart, as with `ade restart`.
   The GitHub release and its checksums are the root of trust; the attestation check adds a second
   one when gh is available.
+
+## ADR-041: Budgets per user, approved only by admins
+
+- **Context:** budgets were per session and per project and month. In a team one person's agents
+  could use up a project's budget, and costs could not be attributed to people (#142).
+- **Decision:** every usage entry stores the name of the user who started the session
+  (`usage.user_name`, from `sessions.created_by`; factory roles inherit the run's creator; the
+  migration fills it for existing entries). Admins set a daily and a monthly budget per user
+  (`users.daily_budget_usd`, `users.monthly_budget_usd`; `PATCH /api/users/{id}`,
+  `ade user budget`), counted over all projects in UTC days and months. The agent manager checks
+  them like the project's monthly budget, after each turn and before a start, reading the user
+  each time. When one is exceeded the session pauses with an approval of scope `user_daily` or
+  `user_monthly`; approving it raises an allowance on that session by a tenth of the budget (at
+  least 1 $), stored like `monthly_allow_usd`. Only admins may decide these approvals (the
+  developer of the project could otherwise approve their own overspending). `GET /api/me/usage`
+  shows a user's own costs; `GET /api/usage` adds the monthly costs per user for admins. Budgets
+  live in the database, not in `config.yaml`, because they belong to accounts.
+- **Consequences:** the owner, the daemon and triggers have no user budget (their usage has an
+  empty user name); project budgets still apply to them. An approved allowance stays on the
+  session: in the next day or month that session may spend up to the allowance instead of the
+  budget. Like all budgets, the check comes after a turn, so a turn can overshoot.

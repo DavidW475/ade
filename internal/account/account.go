@@ -370,6 +370,12 @@ func (s *Service) SetRole(ctx context.Context, userID, role string) error {
 	return s.opts.Store.UpdateUser(ctx, userID, store.UserUpdate{Role: &role})
 }
 
+// SetBudgets changes the daily and monthly budget of a user (nil: unchanged, 0: none). The
+// caller validates the values.
+func (s *Service) SetBudgets(ctx context.Context, userID string, daily, monthly *float64) error {
+	return s.opts.Store.UpdateUser(ctx, userID, store.UserUpdate{DailyBudgetUSD: daily, MonthlyBudgetUSD: monthly})
+}
+
 // Cleanup removes expired sessions, invitations and ceremonies.
 func (s *Service) Cleanup(ctx context.Context) error {
 	s.mu.Lock()

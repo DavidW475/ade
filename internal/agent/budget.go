@@ -34,7 +34,14 @@ type UsageEvent struct {
 const (
 	BudgetSession = "session"
 	BudgetMonthly = "monthly"
+	// BudgetUserDaily and BudgetUserMonthly are the budgets of the user who started the
+	// session (#142); only admins may approve them.
+	BudgetUserDaily   = "user_daily"
+	BudgetUserMonthly = "user_monthly"
 )
+
+// UserScoped reports whether the scope is a user's budget.
+func UserScoped(scope string) bool { return scope == BudgetUserDaily || scope == BudgetUserMonthly }
 
 // BudgetDetail is the content of a budget approval.
 type BudgetDetail struct {
@@ -43,13 +50,20 @@ type BudgetDetail struct {
 	SpentUSD float64 `json:"spent_usd"`
 	// StepUSD is the amount by which an approval raises the budget.
 	StepUSD float64 `json:"step_usd"`
+	// User is the user whose budget it is (user scopes only).
+	User string `json:"user,omitempty"`
 }
 
 type budgetPause BudgetDetail
 
 func (p *budgetPause) reason() string {
-	if p.Scope == BudgetMonthly {
+	switch p.Scope {
+	case BudgetMonthly:
 		return fmt.Sprintf("monthly budget of the project exceeded (%s of %s)", usd(p.SpentUSD), usd(p.LimitUSD))
+	case BudgetUserDaily:
+		return fmt.Sprintf("daily budget of user %s exceeded (%s of %s)", p.User, usd(p.SpentUSD), usd(p.LimitUSD))
+	case BudgetUserMonthly:
+		return fmt.Sprintf("monthly budget of user %s exceeded (%s of %s)", p.User, usd(p.SpentUSD), usd(p.LimitUSD))
 	}
 	return fmt.Sprintf("budget of the session exceeded (%s of %s)", usd(p.SpentUSD), usd(p.LimitUSD))
 }
@@ -85,7 +99,7 @@ func (r *run) turnCost(c adapter.Cost) adapter.Cost {
 		c.TurnUSD, priced = m.opts.Catalog.Cost(c.Model, tokensOf(c))
 	}
 	u := &store.Usage{
-		ProjectID: r.projectID, WorkspaceID: r.workspaceID, SessionID: r.id, Source: store.UsageCLI,
+		ProjectID: r.projectID, WorkspaceID: r.workspaceID, SessionID: r.id, User: r.createdBy, Source: store.UsageCLI,
 		Provider: provider.ForAdapter(r.adapter), Model: c.Model,
 		InputTokens: c.InputTokens, OutputTokens: c.OutputTokens, CacheReadTokens: c.CacheReadTokens, CacheWriteTokens: c.CacheWriteTokens,
 		CostUSD: c.TurnUSD, Priced: priced,
@@ -130,7 +144,7 @@ func (m *Manager) RecordProxyUsage(ctx context.Context, workspaceID string, us [
 			CostUSD: cost, Priced: priced,
 		}
 		if r != nil {
-			u.SessionID = r.id
+			u.SessionID, u.User = r.id, r.createdBy
 		}
 		if err := m.opts.Store.AddUsage(ctx, u); err != nil {
 			m.log.Error("store usage", "workspace", ws.ID, "err", err)
@@ -191,6 +205,7 @@ func (r *run) checkBudget(ctx context.Context, stop bool) string {
 		return reason
 	}
 	spent, budget, monthly, allow := r.sessionUSD, r.budgetUSD, r.monthlyUSD, r.monthlyAllow
+	userDailyAllow, userMonthlyAllow := r.userDailyAllow, r.userMonthlyAllow
 	r.mu.Unlock()
 
 	var p *budgetPause
@@ -203,6 +218,9 @@ func (r *run) checkBudget(ctx context.Context, stop bool) string {
 		} else if limit := math.Max(monthly, allow); t.CostUSD >= limit {
 			p = &budgetPause{Scope: BudgetMonthly, LimitUSD: limit, SpentUSD: t.CostUSD, StepUSD: math.Max(monthly/10, 1)}
 		}
+	}
+	if p == nil && r.createdBy != "" {
+		p = r.userBudgetPause(ctx, userDailyAllow, userMonthlyAllow)
 	}
 	if p == nil {
 		return ""
@@ -218,6 +236,37 @@ func (r *run) checkBudget(ctx context.Context, stop bool) string {
 		r.stop(store.SessionPaused)
 	}
 	return p.reason()
+}
+
+// userBudgetPause checks the budgets of the user who started the session. They are read on
+// every check, so an admin's change applies to running sessions too.
+func (r *run) userBudgetPause(ctx context.Context, dailyAllow, monthlyAllow float64) *budgetPause {
+	u, err := r.m.opts.Store.FindUser(ctx, r.createdBy)
+	if err != nil {
+		return nil // e.g. a user removed in the meantime
+	}
+	now := time.Now()
+	for _, b := range []struct {
+		scope        string
+		limit, allow float64
+		since        time.Time
+	}{
+		{BudgetUserDaily, u.DailyBudgetUSD, dailyAllow, store.DayStart(now)},
+		{BudgetUserMonthly, u.MonthlyBudgetUSD, monthlyAllow, store.MonthStart(now)},
+	} {
+		if b.limit <= 0 {
+			continue
+		}
+		t, err := r.m.opts.Store.UsageTotal(ctx, store.UsageFilter{User: u.Name, Since: b.since})
+		if err != nil {
+			r.m.log.Error("read costs of the user", "user", u.Name, "err", err)
+			continue
+		}
+		if limit := math.Max(b.limit, b.allow); t.CostUSD >= limit {
+			return &budgetPause{Scope: b.scope, LimitUSD: limit, SpentUSD: t.CostUSD, StepUSD: math.Max(b.limit/10, 1), User: u.Name}
+		}
+	}
+	return nil
 }
 
 // requestBudget creates an approval after the pause. Allowing raises the budget by one step
@@ -260,10 +309,15 @@ func (m *Manager) budgetDecided(sess *store.Session, p budgetPause, a *store.App
 		return
 	}
 	u := store.SessionUpdate{}
-	if p.Scope == BudgetMonthly {
-		u.MonthlyAllowUSD = store.Ptr(p.SpentUSD + p.StepUSD)
-	} else {
-		u.BudgetUSD = store.Ptr(p.SpentUSD + p.StepUSD)
+	switch allow := store.Ptr(p.SpentUSD + p.StepUSD); p.Scope {
+	case BudgetMonthly:
+		u.MonthlyAllowUSD = allow
+	case BudgetUserDaily:
+		u.UserDailyAllowUSD = allow
+	case BudgetUserMonthly:
+		u.UserMonthlyAllowUSD = allow
+	default:
+		u.BudgetUSD = allow
 	}
 	if err := m.opts.Store.UpdateSession(ctx, sess.ID, u); err != nil {
 		m.log.Error("store budget", "session", sess.ID, "err", err)

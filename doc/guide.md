@@ -417,6 +417,13 @@ the timeline, on the project page and on the **Agents** page.
 project and month (`budget.monthly_usd`). When a limit is reached, the agent is paused and an
 approval of kind *budget* asks whether to raise the limit by one step or end the session.
 
+With user accounts, admins can also give every **user** a budget per day and per month (UTC), over
+all projects: on the **Users** page or with `ade user budget --daily 20 --monthly 200 alice`
+(`0` removes it). Every session a user starts counts, also the roles of their factory runs. Only an
+admin can approve raising a user's budget, so nobody approves their own overspending. Everybody
+sees their costs today and this month, and per project, on the **Account** page; admins see the
+monthly costs per user on the **Users** page.
+
 **Model aliases** in `config.yaml` (`models: { opus: { provider: anthropic, id: claude-opus-5-5 } }`)
 let you write `opus` instead of a model ID when starting agents and in factories.
 

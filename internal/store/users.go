@@ -26,15 +26,19 @@ type User struct {
 	Role        string     `json:"role"`
 	CreatedAt   time.Time  `json:"created_at"`
 	DisabledAt  *time.Time `json:"disabled_at,omitempty"`
+	// DailyBudgetUSD and MonthlyBudgetUSD limit the costs of all sessions the user starts
+	// (UTC day and month; 0: none, #142).
+	DailyBudgetUSD   float64 `json:"daily_budget_usd,omitempty"`
+	MonthlyBudgetUSD float64 `json:"monthly_budget_usd,omitempty"`
 }
 
-const userCols = `id, name, display_name, role, created_at, disabled_at`
+const userCols = `id, name, display_name, role, created_at, disabled_at, daily_budget_usd, monthly_budget_usd`
 
 func scanUser(row interface{ Scan(...any) error }) (*User, error) {
 	var u User
 	var created string
 	var disabled sql.NullString
-	if err := row.Scan(&u.ID, &u.Name, &u.DisplayName, &u.Role, &created, &disabled); err != nil {
+	if err := row.Scan(&u.ID, &u.Name, &u.DisplayName, &u.Role, &created, &disabled, &u.DailyBudgetUSD, &u.MonthlyBudgetUSD); err != nil {
 		return nil, err
 	}
 	u.CreatedAt, u.DisabledAt = parseTime(created), nullTime(disabled)
@@ -107,6 +111,9 @@ type UserUpdate struct {
 	Role        *string
 	// Disabled sets (true) or clears (false) disabled_at.
 	Disabled *bool
+	// DailyBudgetUSD and MonthlyBudgetUSD set the user's budgets (0: none).
+	DailyBudgetUSD   *float64
+	MonthlyBudgetUSD *float64
 }
 
 // UpdateUser changes a user. Disabling also ends all its sessions.
@@ -118,8 +125,10 @@ func (s *Store) UpdateUser(ctx context.Context, id string, u UserUpdate) error {
 	res, err := s.db.ExecContext(ctx, `UPDATE users SET
 		display_name = COALESCE(?1, display_name),
 		role         = COALESCE(?2, role),
-		disabled_at  = CASE WHEN ?3 IS NULL THEN disabled_at WHEN ?3 THEN COALESCE(disabled_at, strftime('%Y-%m-%dT%H:%M:%SZ', 'now')) ELSE NULL END
-		WHERE id = ?4`, u.DisplayName, u.Role, dis, id)
+		disabled_at  = CASE WHEN ?3 IS NULL THEN disabled_at WHEN ?3 THEN COALESCE(disabled_at, strftime('%Y-%m-%dT%H:%M:%SZ', 'now')) ELSE NULL END,
+		daily_budget_usd   = COALESCE(?5, daily_budget_usd),
+		monthly_budget_usd = COALESCE(?6, monthly_budget_usd)
+		WHERE id = ?4`, u.DisplayName, u.Role, dis, id, u.DailyBudgetUSD, u.MonthlyBudgetUSD)
 	if err != nil {
 		return err
 	}
@@ -283,7 +292,7 @@ func (s *Store) CreateInvitation(ctx context.Context, hash, userID string, expir
 
 // InvitationUser returns the user of an unused, valid invitation.
 func (s *Store) InvitationUser(ctx context.Context, hash string, now time.Time) (*User, error) {
-	u, err := scanUser(s.db.QueryRowContext(ctx, `SELECT u.id, u.name, u.display_name, u.role, u.created_at, u.disabled_at
+	u, err := scanUser(s.db.QueryRowContext(ctx, `SELECT u.id, u.name, u.display_name, u.role, u.created_at, u.disabled_at, u.daily_budget_usd, u.monthly_budget_usd
 		FROM invitations i JOIN users u ON u.id = i.user_id
 		WHERE i.token_hash = ? AND i.used_at IS NULL AND i.expires_at > ? AND u.disabled_at IS NULL`, hash, now.UTC().Format(time.RFC3339)))
 	if errors.Is(err, sql.ErrNoRows) {

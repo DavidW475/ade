@@ -208,11 +208,13 @@ export interface Approval {
 }
 
 export interface BudgetApprovalDetail {
-  scope: "session" | "monthly";
+  /** user_daily and user_monthly are the budgets of the user who started the session (only admins approve them). */
+  scope: "session" | "monthly" | "user_daily" | "user_monthly";
   limit_usd: number;
   spent_usd: number;
   /** Amount by which “Allow” raises the budget. */
   step_usd: number;
+  user?: string;
 }
 
 export type RiskLevel = "low" | "medium" | "high" | "critical";
@@ -466,6 +468,8 @@ export interface Usage {
   month_start: string;
   monthly_budget_usd?: number;
   projects?: Record<string, UsageTotal>;
+  /** Monthly costs per user name ("" = owner, daemon, triggers); admins only. */
+  users?: Record<string, UsageTotal>;
   workspaces?: Record<string, UsageTotal>;
   prices_as_of: string;
 }
@@ -776,6 +780,23 @@ export interface User {
   role: "admin" | "member" | "viewer";
   created_at: string;
   disabled_at?: string;
+  /** Cost limits over all projects per UTC day and month (absent: none). */
+  daily_budget_usd?: number;
+  monthly_budget_usd?: number;
+}
+
+/** Costs of the sessions the logged-in user started (GET /api/me/usage). */
+export interface MyUsage {
+  user: string;
+  day: UsageTotal;
+  day_start: string;
+  month: UsageTotal;
+  month_start: string;
+  daily_budget_usd?: number;
+  monthly_budget_usd?: number;
+  /** Monthly costs per project the user can see. */
+  projects: Record<string, UsageTotal>;
+  prices_as_of: string;
 }
 
 /** Login state: user is undefined for the machine's owner (local login without an account). */
@@ -911,7 +932,9 @@ export const accounts = {
   approveCLILogin: (code: string) => request<void>("POST", `/api/cli-login/${encodeURIComponent(code)}`),
   users: () => request<User[]>("GET", "/api/users"),
   createUser: (name: string, role: string, display_name?: string) => request<Invitation>("POST", "/api/users", { name, role, display_name }),
-  updateUser: (id: string, u: { role?: string; disabled?: boolean }) => request<User>("PATCH", `/api/users/${encodeURIComponent(id)}`, u),
+  updateUser: (id: string, u: { role?: string; disabled?: boolean; daily_budget_usd?: number; monthly_budget_usd?: number }) =>
+    request<User>("PATCH", `/api/users/${encodeURIComponent(id)}`, u),
+  myUsage: () => request<MyUsage>("GET", "/api/me/usage"),
   inviteUser: (id: string) => request<Invitation>("POST", `/api/users/${encodeURIComponent(id)}/invitation`),
   logout: () => request<void>("POST", "/api/auth/logout"),
 };

@@ -251,3 +251,64 @@ func TestModelAlias(t *testing.T) {
 		t.Errorf("negative budget: %v", err)
 	}
 }
+
+func TestUserBudgetPausesAndCountsOnlyTheUser(t *testing.T) {
+	e := setup(t, "")
+	b := &fakeBudgets{}
+	e.m.opts.Budgets = b
+	for _, name := range []string{"alice", "bob"} {
+		if err := e.st.CreateUser(e.ctx, &store.User{ID: "u-" + name, Name: name, Role: store.RoleMember}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := e.st.UpdateUser(e.ctx, "u-alice", store.UserUpdate{DailyBudgetUSD: store.Ptr(5.0), MonthlyBudgetUSD: store.Ptr(100.0)}); err != nil {
+		t.Fatal(err)
+	}
+	ws, err := e.ws.Create(e.ctx, e.project.ID, workspace.CreateOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Yesterday's costs of alice and today's of bob and the owner don't count for today.
+	for _, u := range []store.Usage{
+		{TS: store.DayStart(time.Now()).Add(-time.Minute), CostUSD: 50, User: "alice"},
+		{CostUSD: 50, User: "bob"},
+		{CostUSD: 50},
+	} {
+		u.ProjectID, u.WorkspaceID, u.Source, u.Priced = e.project.ID, ws.ID, store.UsageCLI, true
+		if err := e.st.AddUsage(e.ctx, &u); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if store.DayStart(time.Now()).Equal(store.MonthStart(time.Now())) {
+		t.Skip("first day of the month: yesterday's costs belong to another month")
+	}
+
+	// alice's turn costs $6 → 6 ≥ 5: the session pauses with the user's daily budget.
+	e.fake.Argv = []string{"sh", "-c", `echo '{"type":"resume_id","payload":{"id":"cli-1"}}'; echo '` + costLine(adapter.Cost{TurnUSD: 6}) + `'; echo '{"type":"turn_done"}'; exec cat`}
+	s := e.start(StartRequest{WorkspaceID: ws.ID, Task: "x", CreatedBy: "alice"})
+	e.waitStatus(s.ID, store.SessionPaused)
+	waitFor(t, "approval", func() bool { return b.count() == 1 })
+	var d BudgetDetail
+	_ = json.Unmarshal(b.reqs[0].Detail, &d)
+	if d.Scope != BudgetUserDaily || d.User != "alice" || !near(d.SpentUSD, 6) || d.LimitUSD != 5 || d.StepUSD != 1 {
+		t.Fatalf("Detail = %+v", d)
+	}
+	tot, err := e.st.UsageTotal(e.ctx, store.UsageFilter{User: "alice", Since: store.DayStart(time.Now())})
+	if err != nil || !near(tot.CostUSD, 6) || tot.Count != 1 {
+		t.Fatalf("usage of alice today = %+v, %v", tot, err)
+	}
+	b.decide(0, store.ApprovalApproved)
+	got, _ := e.st.GetSession(e.ctx, s.ID)
+	if !near(got.UserDailyAllowUSD, 7) || got.BudgetUSD != 0 || got.MonthlyAllowUSD != 0 {
+		t.Errorf("allowances after approval = %+v", got)
+	}
+
+	// bob has no budget: his session runs despite his costs.
+	e.fake.Argv = []string{"sh", "-c", `echo '` + costLine(adapter.Cost{TurnUSD: 1}) + `'; echo '{"type":"turn_done"}'; exec cat`}
+	s2 := e.start(StartRequest{Task: "y", CreatedBy: "bob"})
+	e.waitStatus(s2.ID, store.SessionIdle)
+	byUser, err := e.st.UsageByUser(e.ctx, store.UsageFilter{Since: store.MonthStart(time.Now())})
+	if err != nil || !near(byUser["bob"].CostUSD, 51) || !near(byUser[""].CostUSD, 50) {
+		t.Fatalf("UsageByUser = %+v, %v", byUser, err)
+	}
+}

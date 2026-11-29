@@ -77,7 +77,8 @@ func TestAccessMay(t *testing.T) {
 }
 
 // newPermEnv is an accountsEnv with two registered projects and a workspace in each.
-func newPermEnv(t *testing.T) (e *accountsEnv, p1, p2, ws1, ws2 string) {
+// newPermEnv builds a server with two projects; extra can add options (e.g. approvals).
+func newPermEnv(t *testing.T, extra ...func(*Options, *store.Store)) (e *accountsEnv, p1, p2, ws1, ws2 string) {
 	t.Helper()
 	ctx := context.Background()
 	st, err := store.Open(ctx, filepath.Join(t.TempDir(), "ade.db"))
@@ -98,9 +99,13 @@ func newPermEnv(t *testing.T) (e *accountsEnv, p1, p2, ws1, ws2 string) {
 		t.Fatal(err)
 	}
 	auth := NewAuth(testSecret)
-	s := New(Options{Version: "test", Port: "7000", Store: st, Auth: auth, Logger: log, Projects: ps, Workspaces: wm,
+	opts := Options{Version: "test", Port: "7000", Store: st, Auth: auth, Logger: log, Projects: ps, Workspaces: wm,
 		Accounts: acc, Users: st, Members: st, Usage: st, Credentials: creds,
-		Remote: &Remote{Host: "ade.example.lan", Port: "7443", URL: publicOrigin + "/"}})
+		Remote: &Remote{Host: "ade.example.lan", Port: "7443", URL: publicOrigin + "/"}}
+	for _, f := range extra {
+		f(&opts, st)
+	}
+	s := New(opts)
 	e = &accountsEnv{t: t, s: s, auth: auth, st: st}
 	mk := func() (string, string) {
 		repo := t.TempDir()

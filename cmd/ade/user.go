@@ -22,6 +22,8 @@ const userUsage = `Usage:
   ade user invite <name>          new registration link (e.g. for another device)
   ade user disable <name>         disable a user (ends all its sessions)
   ade user enable <name>          enable a user again
+  ade user budget [--daily <usd>] [--monthly <usd>] <name>
+                                  set the user's cost limits over all projects (0: none)
 
 User accounts log in on the remote listener (remote in config.yaml) with passkeys. Locally
 ade start keeps logging you in without an account.
@@ -38,6 +40,11 @@ func cmdUser(args []string, stdout, stderr io.Writer) error {
 	fs.Usage = func() { _, _ = fmt.Fprint(stderr, userUsage) }
 	var admin, viewer bool
 	var display string
+	daily, monthly := -1.0, -1.0
+	if sub == "budget" {
+		fs.Float64Var(&daily, "daily", -1, "budget per UTC day in USD (0: none)")
+		fs.Float64Var(&monthly, "monthly", -1, "budget per UTC month in USD (0: none)")
+	}
 	if sub == "add" {
 		fs.BoolVar(&admin, "admin", false, "the user may manage users and global settings")
 		fs.BoolVar(&viewer, "viewer", false, "the user may only read")
@@ -97,13 +104,14 @@ func cmdUser(args []string, stdout, stderr io.Writer) error {
 			return nil
 		}
 		tw := tabwriter.NewWriter(stdout, 0, 4, 2, ' ', 0)
-		_, _ = fmt.Fprintln(tw, "NAME\tROLE\tSTATUS\tCREATED")
+		_, _ = fmt.Fprintln(tw, "NAME\tROLE\tSTATUS\tBUDGET DAY\tBUDGET MONTH\tCREATED")
 		for _, u := range us {
 			status := "active"
 			if u.DisabledAt != nil {
 				status = "disabled"
 			}
-			_, _ = fmt.Fprintf(tw, "%s\t%s\t%s\t%s\n", u.Name, u.Role, status, u.CreatedAt.Local().Format("2006-01-02"))
+			_, _ = fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\n", u.Name, u.Role, status, budgetText(u.DailyBudgetUSD),
+				budgetText(u.MonthlyBudgetUSD), u.CreatedAt.Local().Format("2006-01-02"))
 		}
 		return tw.Flush()
 	case "invite":
@@ -129,7 +137,36 @@ func cmdUser(args []string, stdout, stderr io.Writer) error {
 		}
 		_, _ = fmt.Fprintf(stdout, "user %s %sd\n", u.Name, sub)
 		return nil
+	case "budget":
+		ref, err := one("ade user budget [--daily <usd>] [--monthly <usd>] <name>")
+		if err != nil {
+			return err
+		}
+		var req api.UpdateUserRequest
+		if daily >= 0 {
+			req.DailyBudgetUSD = &daily
+		}
+		if monthly >= 0 {
+			req.MonthlyBudgetUSD = &monthly
+		}
+		if req.DailyBudgetUSD == nil && req.MonthlyBudgetUSD == nil {
+			return usageError{"give --daily and/or --monthly"}
+		}
+		var u store.User
+		if err := c.Do(ctx, http.MethodPatch, "/api/users/"+ref, req, &u); err != nil {
+			return err
+		}
+		_, _ = fmt.Fprintf(stdout, "user %s: daily budget %s, monthly budget %s\n", u.Name, budgetText(u.DailyBudgetUSD), budgetText(u.MonthlyBudgetUSD))
+		return nil
 	}
 	_, _ = fmt.Fprint(stderr, userUsage)
 	return usageError{"unknown subcommand " + sub}
+}
+
+// budgetText formats a budget in USD ("–": none).
+func budgetText(v float64) string {
+	if v <= 0 {
+		return "–"
+	}
+	return fmt.Sprintf("%.2f $", v)
 }
