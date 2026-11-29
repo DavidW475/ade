@@ -5,6 +5,7 @@ import { ApprovalCard } from "../components/approvals";
 import { ArtifactVersions, ArtifactView, PlanNote, Pipeline, RunStatusBadge, RunTrigger, StepStatusBadge } from "../components/runs";
 import { runTitle } from "../runs";
 import { SandboxBadge } from "../components/sandbox";
+import { ResolveConflictsButton } from "../components/review";
 import { Notice, PRStateBadge } from "../components/ui";
 import { errorMessage, formatDuration, formatTime, formatUSD } from "../format";
 
@@ -69,6 +70,12 @@ export function RunPage() {
             {r.pr_url}
           </a>{" "}
           <PRStateBadge pr={r} />
+          {r.pr_mergeable === "conflicting" && r.pr_state === "open" && r.workspace_id && (
+            <>
+              {" "}
+              <ResolveConflictsButton workspace={{ id: r.workspace_id, base_branch: "", pr_url: r.pr_url }} />
+            </>
+          )}
         </Notice>
       )}
 

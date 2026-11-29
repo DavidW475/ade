@@ -22,7 +22,33 @@ func (s *Server) routesReview(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/workspaces/{id}/pr/refresh", s.requireAuth(s.handleRefreshPR))
 	if s.opts.Agents != nil {
 		mux.HandleFunc("POST /api/workspaces/{id}/feedback", s.requireAuth(s.handleFeedback))
+		mux.HandleFunc("POST /api/workspaces/{id}/resolve-conflicts", s.requireAuth(s.handleResolveConflicts))
 	}
+}
+
+// handleResolveConflicts merges the current base branch into the workspace; conflicts are
+// resolved by an agent, then the branch is collected and its pull request pushed again (#128).
+func (s *Server) handleResolveConflicts(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	if !s.requireSandboxWorkspace(w, r, id) {
+		return
+	}
+	user := ""
+	if u := PrincipalOf(r).User; u != nil {
+		user = u.Name
+	}
+	res, err := s.opts.Agents.ResolveConflicts(r.Context(), id, user)
+	if err != nil {
+		s.writeAppError(w, err)
+		return
+	}
+	auditNote(r, "base", res.Base)
+	auditNote(r, "conflicts", len(res.Conflicts))
+	code := http.StatusOK
+	if res.Session != nil {
+		code = http.StatusCreated
+	}
+	writeJSON(w, code, res)
 }
 
 func (s *Server) handleWorkspaceFile(w http.ResponseWriter, r *http.Request) {

@@ -162,6 +162,9 @@ func (m *Manager) collect(ctx context.Context, id, label string) (*store.Workspa
 	if err != nil {
 		return nil, err
 	}
+	if err := m.mergeInProgress(ctx, wt); err != nil {
+		return nil, err
+	}
 	committed, err := git.CommitAll(ctx, *wt, "ade: wip "+label)
 	if err != nil {
 		return nil, fmt.Errorf("WIP commit: %w", err)

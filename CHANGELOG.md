@@ -6,6 +6,13 @@ section of each version as release notes.
 
 ## [Unreleased]
 
+### Added
+
+- **Resolve conflicts** (#128, ADR-046): a pull request with conflicts (or a merge that reports
+  some) gets a button that merges the current base branch into the workspace and lets an agent
+  resolve the conflicts; ADE then checks that no conflict markers are left, collects the branch
+  and pushes the pull request again. Also on the run page.
+
 ## [0.7.0] – 2026-11-29
 
 ### Security

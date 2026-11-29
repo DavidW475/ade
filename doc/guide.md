@@ -363,6 +363,15 @@ failing**, **checks running**, **merged** or **closed** ("refresh" checks right 
 marks the workspace as delivered; with `delivery: { discard_after_merge: true }` in
 `.ade/project.yaml` ADE discards it then.
 
+**Resolve conflicts:** when a pull request has conflicts (or "Merge" reports some), the button
+**Resolve conflicts** merges the current base branch into the workspace – from `origin` if the
+project has a remote, else from your repository. Without conflicts the result is delivered right
+away. With conflicts an agent session gets the list of files and the instruction to resolve them,
+run the tests and conclude the merge; when its turn is over, ADE checks that no conflict markers
+are left, collects the branch and pushes the pull request again. If something is left, the
+session's timeline says what – tell the agent, or fix it in the IDE and press the button again.
+The same button is on a factory run whose pull request has conflicts.
+
 ### Auto-merge
 
 With an `auto_merge` policy in `.ade/project.yaml` (see [factory.md](factory.md#3-execution)),

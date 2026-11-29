@@ -501,7 +501,7 @@ export interface StatusPayload {
   model?: string;
 }
 export interface MessagePayload {
-  role: "user" | "assistant";
+  role: "user" | "assistant" | "system";
   text: string;
 }
 export interface ThinkingPayload {
@@ -807,6 +807,16 @@ export interface MyUsage {
   prices_as_of: string;
 }
 
+/** Answer of POST /api/workspaces/{id}/resolve-conflicts. */
+export interface ResolveResult {
+  /** Merged branch, e.g. origin/main. */
+  base: string;
+  conflicts?: string[];
+  /** The agent session resolving the conflicts (absent: no conflicts, already delivered). */
+  session?: Session;
+  workspace?: Workspace;
+}
+
 /** An entry of the audit log (GET /api/audit, #144). */
 export interface AuditEntry {
   id: number;
@@ -1013,6 +1023,8 @@ export const api = {
     request<AutoMergeList>("GET", `/api/auto-merges?days=${days}${projectId ? `&project_id=${encodeURIComponent(projectId)}` : ""}`),
   setAutoMergePaused: (paused: boolean) => request<AutoMergeState>("POST", "/api/auto-merge", { paused }),
   refreshPR: (id: string) => request<Workspace>("POST", `/api/workspaces/${encodeURIComponent(id)}/pr/refresh`),
+  /** Merges the current base branch into the workspace; conflicts go to an agent (#128). */
+  resolveConflicts: (id: string) => request<ResolveResult>("POST", `/api/workspaces/${encodeURIComponent(id)}/resolve-conflicts`),
   risk: (id: string) => request<RiskAssessment>("GET", `/api/workspaces/${encodeURIComponent(id)}/risk`),
   diff: (id: string, patch = true) =>
     request<Diff>("GET", `/api/workspaces/${encodeURIComponent(id)}/diff${patch ? "" : "?patch=false"}`),
