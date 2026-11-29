@@ -44,7 +44,7 @@ func TestNodeRoutes(t *testing.T) {
 	}
 	w := e.remote("POST", "/api/nodes/tokens", admin, NodeTokenRequest{Name: "gpu-box"})
 	var tok NodeTokenResponse
-	if w.Code != http.StatusCreated || json.Unmarshal(w.Body.Bytes(), &tok) != nil || !strings.HasPrefix(tok.Token, cluster.TokenPrefix) ||
+	if w.Code != http.StatusCreated || json.Unmarshal(w.Body.Bytes(), &tok) != nil || !strings.HasPrefix(tok.Token, cluster.EnrollPrefix) ||
 		!strings.Contains(tok.Command, "ade node enroll "+nodeSrv.URL+" --token "+tok.Token) {
 		t.Fatalf("token: %d %s", w.Code, w.Body)
 	}

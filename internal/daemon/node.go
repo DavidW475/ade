@@ -63,7 +63,7 @@ func nodeCapabilities(cfg *config.Config, version string) cluster.Capabilities {
 	c.MemoryMB = meminfo("MemTotal")
 	var fs syscall.Statfs_t
 	if err := syscall.Statfs(cfg.DataDir, &fs); err == nil {
-		c.DiskFreeMB = int64(fs.Bavail) * int64(fs.Bsize) >> 20 //nolint:gosec // G115: block counts fit
+		c.DiskFreeMB = int64(float64(fs.Bavail) * float64(fs.Bsize) / (1 << 20))
 	}
 	for _, rt := range []string{cfg.Sandbox.Docker, "docker", "podman"} {
 		if rt == "" {

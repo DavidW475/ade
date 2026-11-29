@@ -240,8 +240,15 @@ func connectOnce(ctx context.Context, st *NodeState, cert *tls.Certificate, o Cl
 	dctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	c, res, err := websocket.Dial(dctx, u.String()+ConnectPath, &websocket.DialOptions{HTTPClient: httpc, CompressionMode: websocket.CompressionDisabled})
 	cancel()
+	code := 0
+	if res != nil {
+		code = res.StatusCode
+		if res.Body != nil {
+			_ = res.Body.Close()
+		}
+	}
 	if err != nil {
-		if res != nil && (res.StatusCode == http.StatusUnauthorized || res.StatusCode == http.StatusForbidden) {
+		if code == http.StatusUnauthorized || code == http.StatusForbidden {
 			return &refusedError{"the hub refused this node (revoked or replaced) – enroll again"}
 		}
 		return err

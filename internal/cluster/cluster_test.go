@@ -208,7 +208,7 @@ func TestReconnectAndOffline(t *testing.T) {
 	// A node that says hello and then goes silent is offline after three heartbeats.
 	st, _, _ := LoadNode(dir)
 	httpc := &http.Client{Transport: &http.Transport{TLSClientConfig: hubTLS("127.0.0.1", st.Pin, cert)}}
-	c, _, err := websocket.Dial(ctx, "wss"+strings.TrimPrefix(e.srv.URL, "https")+ConnectPath, &websocket.DialOptions{HTTPClient: httpc})
+	c, _, err := dialHub(ctx, e.srv.URL, httpc)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -245,7 +245,7 @@ func TestConnectionNeedsTheNodeCertificate(t *testing.T) {
 	pin := Pin(e.srv.Certificate())
 	// Without a client certificate.
 	httpc := &http.Client{Transport: &http.Transport{TLSClientConfig: hubTLS("127.0.0.1", pin, nil)}}
-	if _, res, err := websocket.Dial(ctx, "wss"+strings.TrimPrefix(e.srv.URL, "https")+ConnectPath, &websocket.DialOptions{HTTPClient: httpc}); err == nil || res == nil || res.StatusCode != http.StatusUnauthorized {
+	if _, code, err := dialHub(ctx, e.srv.URL, httpc); err == nil || code != http.StatusUnauthorized {
 		t.Errorf("without a client certificate: %v", err)
 	}
 	// With a certificate of another CA: the TLS handshake fails.
@@ -256,7 +256,7 @@ func TestConnectionNeedsTheNodeCertificate(t *testing.T) {
 	}
 	_, cert, _ := LoadNode(dir)
 	httpc = &http.Client{Transport: &http.Transport{TLSClientConfig: hubTLS("127.0.0.1", pin, cert)}}
-	if _, _, err := websocket.Dial(ctx, "wss"+strings.TrimPrefix(e.srv.URL, "https")+ConnectPath, &websocket.DialOptions{HTTPClient: httpc}); err == nil {
+	if _, _, err := dialHub(ctx, e.srv.URL, httpc); err == nil {
 		t.Error("certificate of a foreign CA accepted")
 	}
 	// A replaced certificate (re-enrolled under the same ID is impossible; here the serial
@@ -276,4 +276,17 @@ func TestConnectionNeedsTheNodeCertificate(t *testing.T) {
 	if !errors.As(err, &refused) {
 		t.Errorf("replaced certificate: %v", err)
 	}
+}
+
+// dialHub opens the node connection and returns the handshake's status code.
+func dialHub(ctx context.Context, hubURL string, httpc *http.Client) (*websocket.Conn, int, error) {
+	c, res, err := websocket.Dial(ctx, "wss"+strings.TrimPrefix(hubURL, "https")+ConnectPath, &websocket.DialOptions{HTTPClient: httpc})
+	code := 0
+	if res != nil {
+		code = res.StatusCode
+		if res.Body != nil {
+			_ = res.Body.Close()
+		}
+	}
+	return c, code, err
 }

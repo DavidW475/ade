@@ -28,8 +28,8 @@ const (
 	OfflineAfter      = 3 * HeartbeatInterval
 )
 
-// TokenPrefix starts enrollment tokens: ade_node_<secret>.<hub key pin>.
-const TokenPrefix = "ade_node_"
+// EnrollPrefix starts enrollment tokens: ade_node_<secret>.<hub key pin>.
+const EnrollPrefix = "ade_node_"
 
 // Capabilities describe a node (hello).
 type Capabilities struct {
@@ -107,7 +107,7 @@ func Pin(c *x509.Certificate) string {
 
 // ParseToken splits an enrollment token into its secret and the hub's key pin.
 func ParseToken(t string) (secret, pin string, err error) {
-	rest, ok := strings.CutPrefix(strings.TrimSpace(t), TokenPrefix)
+	rest, ok := strings.CutPrefix(strings.TrimSpace(t), EnrollPrefix)
 	secret, pin, found := strings.Cut(rest, ".")
 	if !ok || !found || secret == "" || len(pin) != 64 {
 		return "", "", errors.New("not an ADE node token (ade_node_….<pin>)")

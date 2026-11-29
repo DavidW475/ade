@@ -103,7 +103,7 @@ func (h *Hub) NewToken(ctx context.Context, name, by string) (string, time.Time,
 		return "", time.Time{}, err
 	}
 	_ = h.opts.Store.DeleteExpiredNodeTokens(ctx, h.opts.Now())
-	return TokenPrefix + secret + "." + h.opts.Pin, expires, nil
+	return EnrollPrefix + secret + "." + h.opts.Pin, expires, nil
 }
 
 // Handler serves the node listener: enrollment and connections.
