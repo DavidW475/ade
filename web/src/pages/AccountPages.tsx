@@ -11,8 +11,11 @@ type PasskeyOptions = Parameters<typeof getPasskey>[0];
 type CreationOptions = Parameters<typeof createPasskey>[0];
 
 /** Login with a passkey (remote listener with user accounts). */
-export function PasskeyLogin() {
+export function PasskeyLogin({ oidc, passkeys = true }: { oidc?: string; passkeys?: boolean }) {
   const qc = useQueryClient();
+  // An OIDC login that failed comes back with the reason.
+  const loginError = new URLSearchParams(window.location.search).get("login_error");
+  const next = window.location.pathname + window.location.hash;
   const login = useMutation({
     mutationFn: async () => {
       const begin = await accounts.loginBegin();
@@ -24,15 +27,22 @@ export function PasskeyLogin() {
   return (
     <div className="panel login">
       <h1>Sign in to ADE</h1>
-      {!passkeysSupported() ? (
-        <Notice tone="bad">This browser doesn't support passkeys here (HTTPS needed).</Notice>
-      ) : (
-        <button type="button" className="primary" disabled={login.isPending} onClick={() => login.mutate()}>
-          {login.isPending ? "Waiting for the passkey …" : "Sign in with passkey"}
-        </button>
+      {loginError && <Notice tone="bad">{loginError}</Notice>}
+      {oidc && (
+        <a className="button primary" href={`/auth/oidc/login?next=${encodeURIComponent(next)}`}>
+          Sign in with {oidc}
+        </a>
       )}
+      {passkeys &&
+        (!passkeysSupported() ? (
+          <Notice tone="bad">This browser doesn't support passkeys here (HTTPS needed).</Notice>
+        ) : (
+          <button type="button" className={oidc ? "" : "primary"} disabled={login.isPending} onClick={() => login.mutate()}>
+            {login.isPending ? "Waiting for the passkey …" : "Sign in with passkey"}
+          </button>
+        ))}
       {login.isError && <Notice tone="bad">{errorMessage(login.error)}</Notice>}
-      <p className="hint">No passkey yet? Ask an admin for an invitation link.</p>
+      <p className="hint">{oidc ? `No account yet? Sign in with ${oidc}, or ask an admin.` : "No passkey yet? Ask an admin for an invitation link."}</p>
     </div>
   );
 }
@@ -208,13 +218,15 @@ export function UsersPage() {
   const users = useQuery({ queryKey: ["users"], queryFn: accounts.users });
   const [name, setName] = useState("");
   const [role, setRole] = useState("member");
+  const [email, setEmail] = useState("");
   const [inv, setInv] = useState<Invitation | null>(null);
   const refresh = () => void qc.invalidateQueries({ queryKey: ["users"] });
   const create = useMutation({
-    mutationFn: () => accounts.createUser(name, role),
+    mutationFn: () => accounts.createUser(name, role, undefined, email),
     onSuccess: (i) => {
       setInv(i);
       setName("");
+      setEmail("");
       refresh();
     },
   });
@@ -243,6 +255,13 @@ export function UsersPage() {
         }}
       >
         <input value={name} onChange={(e) => setName(e.target.value)} placeholder="name, e.g. alice" required aria-label="Name" />
+        <input
+          type="email"
+          value={email}
+          onChange={(e) => setEmail(e.target.value)}
+          placeholder="e-mail for single sign-on (optional)"
+          aria-label="E-mail for single sign-on"
+        />
         <select value={role} onChange={(e) => setRole(e.target.value)} aria-label="Role">
           <option value="member">member</option>
           <option value="viewer">viewer</option>
@@ -276,6 +295,11 @@ export function UsersPage() {
                 <tr key={u.id}>
                   <td>
                     {u.name} {u.display_name && <span className="muted">{u.display_name}</span>}
+                    {u.oidc_email && (
+                      <div className="muted">
+                        {u.oidc_email} {u.oidc_linked && <Badge tone="ok">SSO</Badge>}
+                      </div>
+                    )}
                   </td>
                   <td>
                     <select value={u.role} onChange={(e) => update.mutate({ u, role: e.target.value })} aria-label={`Role of ${u.name}`}>

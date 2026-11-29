@@ -783,6 +783,9 @@ export interface User {
   role: "admin" | "member" | "viewer";
   created_at: string;
   disabled_at?: string;
+  /** Address that links the account at its first OIDC login; oidc_linked: an identity is linked. */
+  oidc_email?: string;
+  oidc_linked?: boolean;
   /** Cost limits over all projects per UTC day and month (absent: none). */
   daily_budget_usd?: number;
   monthly_budget_usd?: number;
@@ -838,6 +841,8 @@ export interface SessionState {
   user?: User;
   /** Not logged in, and the remote listener expects a passkey login. */
   loginWithPasskey?: boolean;
+  /** Not logged in, and "Sign in with <oidc>" is possible (name of the provider). */
+  oidc?: string;
   /** User accounts are possible (remote listener configured). */
   accounts?: boolean;
 }
@@ -848,7 +853,12 @@ export async function fetchSession(): Promise<SessionState> {
     const s = await request<{ authenticated: boolean; user?: User; accounts?: boolean }>("GET", "/api/session");
     return { authenticated: true, user: s.user, accounts: s.accounts };
   } catch (err) {
-    if (err instanceof ApiError && err.status === 401) return { authenticated: false, loginWithPasskey: err.details.login_with_passkey === true };
+    if (err instanceof ApiError && err.status === 401)
+      return {
+        authenticated: false,
+        loginWithPasskey: err.details.login_with_passkey === true,
+        oidc: typeof err.details.oidc === "string" ? err.details.oidc : undefined,
+      };
     throw err;
   }
 }
@@ -964,7 +974,8 @@ export const accounts = {
   cliLogin: (code: string) => request<{ name: string }>("GET", `/api/cli-login/${encodeURIComponent(code)}`),
   approveCLILogin: (code: string) => request<void>("POST", `/api/cli-login/${encodeURIComponent(code)}`),
   users: () => request<User[]>("GET", "/api/users"),
-  createUser: (name: string, role: string, display_name?: string) => request<Invitation>("POST", "/api/users", { name, role, display_name }),
+  createUser: (name: string, role: string, display_name?: string, oidc_email?: string) =>
+    request<Invitation>("POST", "/api/users", { name, role, display_name, oidc_email: oidc_email || undefined }),
   updateUser: (id: string, u: { role?: string; disabled?: boolean; daily_budget_usd?: number; monthly_budget_usd?: number }) =>
     request<User>("PATCH", `/api/users/${encodeURIComponent(id)}`, u),
   myUsage: () => request<MyUsage>("GET", "/api/me/usage"),

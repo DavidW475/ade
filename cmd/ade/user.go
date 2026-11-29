@@ -16,8 +16,9 @@ import (
 )
 
 const userUsage = `Usage:
-  ade user add [--admin] [--viewer] [--display <name>] <name>
-                                  create a user and print a one-time link to register a passkey
+  ade user add [--admin] [--viewer] [--display <name>] [--email <address>] <name>
+                                  create a user and print a one-time link to register a passkey;
+                                  --email links the account at its first single sign-on (auth.oidc)
   ade user list                   list users
   ade user invite <name>          new registration link (e.g. for another device)
   ade user disable <name>         disable a user (ends all its sessions)
@@ -39,7 +40,7 @@ func cmdUser(args []string, stdout, stderr io.Writer) error {
 	fs.SetOutput(stderr)
 	fs.Usage = func() { _, _ = fmt.Fprint(stderr, userUsage) }
 	var admin, viewer bool
-	var display string
+	var display, email string
 	daily, monthly := -1.0, -1.0
 	if sub == "budget" {
 		fs.Float64Var(&daily, "daily", -1, "budget per UTC day in USD (0: none)")
@@ -49,6 +50,7 @@ func cmdUser(args []string, stdout, stderr io.Writer) error {
 		fs.BoolVar(&admin, "admin", false, "the user may manage users and global settings")
 		fs.BoolVar(&viewer, "viewer", false, "the user may only read")
 		fs.StringVar(&display, "display", "", "display name")
+		fs.StringVar(&email, "email", "", "e-mail address for single sign-on (auth.oidc)")
 	}
 	cfg, cfgPath, err := loadConfig(fs, rest, true)
 	if err != nil {
@@ -88,7 +90,7 @@ func cmdUser(args []string, stdout, stderr io.Writer) error {
 			role = store.RoleViewer
 		}
 		var inv api.InvitationResponse
-		if err := c.Do(ctx, http.MethodPost, "/api/users", api.CreateUserRequest{Name: fs.Arg(0), DisplayName: display, Role: role}, &inv); err != nil {
+		if err := c.Do(ctx, http.MethodPost, "/api/users", api.CreateUserRequest{Name: fs.Arg(0), DisplayName: display, Role: role, OIDCEmail: email}, &inv); err != nil {
 			return err
 		}
 		_, _ = fmt.Fprintf(stdout, "user %s created (%s)\n", inv.User.Name, inv.User.Role)

@@ -384,6 +384,8 @@ type CreateUserRequest struct {
 	Name        string `json:"name"`
 	DisplayName string `json:"display_name,omitempty"`
 	Role        string `json:"role,omitempty"`
+	// OIDCEmail links the account at its first OIDC login with this address (#165).
+	OIDCEmail string `json:"oidc_email,omitempty"`
 }
 
 func (s *Server) handleCreateUser(w http.ResponseWriter, r *http.Request) {
@@ -396,6 +398,17 @@ func (s *Server) handleCreateUser(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		s.writeAppError(w, err)
 		return
+	}
+	if in.OIDCEmail != "" {
+		if err := s.opts.Accounts.SetOIDCEmail(r.Context(), u.ID, in.OIDCEmail); err != nil {
+			s.writeAppError(w, err)
+			return
+		}
+		if u, err = s.opts.Users.FindUser(r.Context(), u.ID); err != nil {
+			s.writeAppError(w, err)
+			return
+		}
+		auditNote(r, "oidc_email", u.OIDCEmail)
 	}
 	s.opts.Logger.Info("user created", "user", u.Name, "by", PrincipalOf(r).Name())
 	auditNote(r, "object", "user:"+u.Name)
@@ -410,6 +423,8 @@ type UpdateUserRequest struct {
 	// DailyBudgetUSD and MonthlyBudgetUSD set the user's budgets in USD (0: none, #142).
 	DailyBudgetUSD   *float64 `json:"daily_budget_usd,omitempty"`
 	MonthlyBudgetUSD *float64 `json:"monthly_budget_usd,omitempty"`
+	// OIDCEmail sets the address for OIDC linking ("" removes it and the linked identity).
+	OIDCEmail *string `json:"oidc_email,omitempty"`
 }
 
 func (s *Server) handleUpdateUser(w http.ResponseWriter, r *http.Request) {
@@ -439,8 +454,14 @@ func (s *Server) handleUpdateUser(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	if in.OIDCEmail != nil {
+		if err := s.opts.Accounts.SetOIDCEmail(r.Context(), u.ID, *in.OIDCEmail); err != nil {
+			s.writeAppError(w, err)
+			return
+		}
+	}
 	auditNote(r, "object", "user:"+u.Name)
-	for k, v := range map[string]any{"role": in.Role, "disabled": in.Disabled, "daily_budget_usd": in.DailyBudgetUSD, "monthly_budget_usd": in.MonthlyBudgetUSD} {
+	for k, v := range map[string]any{"role": in.Role, "disabled": in.Disabled, "daily_budget_usd": in.DailyBudgetUSD, "monthly_budget_usd": in.MonthlyBudgetUSD, "oidc_email": in.OIDCEmail} {
 		if !reflect.ValueOf(v).IsNil() {
 			auditNote(r, k, v)
 		}
@@ -492,10 +513,14 @@ func (s *Server) handleSessionState(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusUnauthorized)
-		_ = json.NewEncoder(w).Encode(map[string]any{
+		answer := map[string]any{
 			"error":              "not logged in – run `ade start`",
 			"login_with_passkey": siteOf(r).remote() && s.accountsActive(r.Context()),
-		})
+		}
+		if siteOf(r).remote() && s.opts.OIDC != nil {
+			answer["oidc"] = s.opts.OIDC.Name()
+		}
+		_ = json.NewEncoder(w).Encode(answer)
 		return
 	}
 	writeJSON(w, http.StatusOK, sessionView{Authenticated: true, User: p.User, Accounts: s.opts.Accounts != nil})

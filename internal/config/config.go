@@ -42,6 +42,8 @@ type Config struct {
 	Approvals Approvals `yaml:"approvals"`
 	// Audit configures the audit log (#144).
 	Audit Audit `yaml:"audit"`
+	// Auth configures further login methods of the remote listener (#165).
+	Auth Auth `yaml:"auth"`
 	// Models maps aliases (e.g. "opus") to a provider and model ID (doc/factory.md#4-models-and-providers).
 	Models map[string]Model `yaml:"models"`
 	// Pricing extends or overrides the built-in prices; the key is a model ID or its prefix
@@ -204,6 +206,78 @@ type Approvals struct {
 	// Timeout is the waiting time for a decision in the dashboard; after that the request
 	// counts as denied.
 	Timeout time.Duration `yaml:"timeout"`
+}
+
+// Auth configures login methods besides passkeys.
+type Auth struct {
+	// OIDC enables "Sign in with …" through an OpenID Connect provider (nil: off).
+	OIDC *OIDC `yaml:"oidc"`
+}
+
+// OIDC is an OpenID Connect provider for the remote listener (Entra ID, Google, Keycloak, …).
+type OIDC struct {
+	// Name is the provider's name on the login button (default: "single sign-on").
+	Name string `yaml:"name"`
+	// Issuer is the issuer URL (https), e.g. https://login.microsoftonline.com/<tenant>/v2.0.
+	Issuer   string `yaml:"issuer"`
+	ClientID string `yaml:"client_id"`
+	// ClientSecret is a reference (env:VAR or file:PATH); empty for public clients (PKCE only).
+	ClientSecret string `yaml:"client_secret"`
+	// AllowedDomains restricts logins to verified e-mail addresses of these domains.
+	AllowedDomains []string `yaml:"allowed_domains"`
+	// AllowedGroups restricts logins to members of one of these groups (claim GroupsClaim).
+	AllowedGroups []string `yaml:"allowed_groups"`
+	// GroupsClaim is the ID token claim with the groups (default "groups").
+	GroupsClaim string `yaml:"groups_claim"`
+	// AutoCreate is the role of users created at their first login (admin is not allowed;
+	// empty: only users an admin created with their e-mail address can log in).
+	AutoCreate string `yaml:"auto_create"`
+}
+
+// ButtonName returns the name for the login button.
+func (o *OIDC) ButtonName() string {
+	if o.Name != "" {
+		return o.Name
+	}
+	return "single sign-on"
+}
+
+// Claim returns the groups claim.
+func (o *OIDC) Claim() string {
+	if o.GroupsClaim != "" {
+		return o.GroupsClaim
+	}
+	return "groups"
+}
+
+func (o *OIDC) validate(remote bool) error {
+	if !remote {
+		return errors.New("auth.oidc needs the remote listener (remote)")
+	}
+	u, err := url.Parse(o.Issuer)
+	if err != nil || u.Scheme != "https" || u.Host == "" {
+		return fmt.Errorf("auth.oidc.issuer %q: https URL required", o.Issuer)
+	}
+	if o.ClientID == "" {
+		return errors.New("auth.oidc.client_id missing")
+	}
+	if s := o.ClientSecret; s != "" && !strings.HasPrefix(s, "env:") && !strings.HasPrefix(s, "file:") {
+		return errors.New("auth.oidc.client_secret: reference (env:VAR or file:PATH) required, never the secret itself")
+	}
+	switch o.AutoCreate {
+	case "", "member", "viewer":
+	default:
+		return fmt.Errorf("auth.oidc.auto_create %q: member, viewer or empty (admins are made by an admin)", o.AutoCreate)
+	}
+	for _, d := range o.AllowedDomains {
+		if d == "" || strings.ContainsAny(d, "@/ ") {
+			return fmt.Errorf("auth.oidc.allowed_domains: %q is not a domain", d)
+		}
+	}
+	if len(o.Name) > 40 {
+		return errors.New("auth.oidc.name: at most 40 characters")
+	}
+	return nil
 }
 
 // DefaultAuditRetention is how long the audit log keeps entries.
@@ -520,6 +594,11 @@ func (c *Config) validate() error {
 		}
 		if c.Remote.Listen == c.Listen {
 			return errors.New("remote.listen must differ from listen")
+		}
+	}
+	if c.Auth.OIDC != nil {
+		if err := c.Auth.OIDC.validate(c.Remote != nil); err != nil {
+			return err
 		}
 	}
 	if t := c.SCM.Azure.Token; t != "" && !strings.HasPrefix(t, "env:") && !strings.HasPrefix(t, "file:") {

@@ -215,6 +215,7 @@ func Run(ctx context.Context, cfg *config.Config, cfgPath, version string, log *
 
 	var remote *api.Remote
 	var accounts *account.Service
+	var oidcLogin *account.OIDC
 	if cfg.Remote != nil {
 		host, port := cfg.Remote.PublicHost()
 		remote = &api.Remote{Host: host, Port: port, URL: strings.TrimSuffix(cfg.Remote.PublicURL, "/") + "/"}
@@ -227,6 +228,17 @@ func Run(ctx context.Context, cfg *config.Config, cfgPath, version string, log *
 			return err
 		}
 		go cleanupAccounts(ctx, accounts, log)
+		if o := cfg.Auth.OIDC; o != nil {
+			oidcLogin = accounts.NewOIDC(account.OIDCOptions{
+				Config: o, RedirectURL: remote.URL + "auth/oidc/callback",
+				Secret: func() (string, error) {
+					if o.ClientSecret == "" {
+						return "", nil
+					}
+					return config.Resolve(o.ClientSecret)
+				},
+			})
+		}
 	}
 	go cleanupAudit(ctx, st, cfg.Audit.Retention, log)
 	updater := NewUpdater(cfg, version, log)
@@ -251,6 +263,7 @@ func Run(ctx context.Context, cfg *config.Config, cfgPath, version string, log *
 		Triggers:    triggers,
 		AutoMerge:   autoMergeSettings{cfg: cfg, st: st},
 		Remote:      remote,
+		OIDC:        oidcLogin,
 		Accounts:    accounts,
 		Users:       st,
 		Members:     st,

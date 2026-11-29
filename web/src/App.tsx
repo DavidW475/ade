@@ -93,8 +93,8 @@ export function App() {
             <Route path="/invite/:token" element={<InvitePage />} />
           </Routes>
         ) : !auth.data ? (
-          session.data?.loginWithPasskey ? (
-            <PasskeyLogin />
+          session.data?.loginWithPasskey || session.data?.oidc ? (
+            <PasskeyLogin oidc={session.data.oidc} passkeys={session.data.loginWithPasskey} />
           ) : (
             <Notice tone="info" title="Not logged in">
               To log in, run <code>ade start</code> in the terminal (on another machine: <code>ade start --remote</code>).
