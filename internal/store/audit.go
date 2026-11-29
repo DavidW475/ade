@@ -137,13 +137,12 @@ func (s *Store) ListAudit(ctx context.Context, f AuditFilter) ([]*AuditEntry, er
 		q += " WHERE " + strings.Join(where, " AND ")
 	}
 	q += " ORDER BY id DESC"
-	switch {
-	case f.Limit < 0:
-	case f.Limit == 0:
-		q += " LIMIT 100"
-	default:
-		q += fmt.Sprintf(" LIMIT %d", min(f.Limit, 1000))
+	limit := min(f.Limit, 1000)
+	if f.Limit == 0 {
+		limit = 100
 	}
+	q += " LIMIT ?" // -1: no limit (SQLite)
+	args = append(args, limit)
 	rows, err := s.db.QueryContext(ctx, q, args...) //nolint:gosec // G202: fixed conditions, values as parameters
 	if err != nil {
 		return nil, err

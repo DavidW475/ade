@@ -18,43 +18,52 @@ type AuditStore interface {
 	ListAudit(ctx context.Context, f store.AuditFilter) ([]*store.AuditEntry, error)
 }
 
-// auditActions are the routes the audit log records, with their action. A request is recorded
+// auditRoutes are the routes the audit log records, with their action. A request is recorded
 // once its handler answered with 2xx. Approval decisions are recorded by the approval service
 // (also those of the policy), not here.
-var auditActions = map[string]string{
-	"POST /api/auth/logout":                          "auth.logout",
-	"DELETE /api/me/passkeys/{id}":                   "passkey.remove",
-	"DELETE /api/me/sessions":                        "session.end_all",
-	"DELETE /api/me/sessions/{id}":                   "session.end",
-	"POST /api/me/invitation":                        "invitation.create",
-	"POST /api/me/tokens":                            "token.create",
-	"DELETE /api/me/tokens/{id}":                     "token.revoke",
-	"POST /api/cli-login/{code}":                     "token.cli_login",
-	"PUT /api/me/credentials/{name}":                 "credential.set",
-	"DELETE /api/me/credentials/{name}":              "credential.remove",
-	"POST /api/users":                                "user.create",
-	"PATCH /api/users/{id}":                          "user.update",
-	"POST /api/users/{id}/invitation":                "invitation.create",
-	"POST /api/projects":                             "project.add",
-	"DELETE /api/projects/{id}":                      "project.remove",
-	"POST /api/credentials/rotate-key":               "credential.rotate_key",
-	"POST /api/auto-merge":                           "automerge.switch",
-	"POST /api/update":                               "daemon.update",
-	"POST /api/projects/{id}/triggers/{name}/pause":  "trigger.pause",
-	"POST /api/projects/{id}/triggers/{name}/resume": "trigger.resume",
-	"PUT /api/projects/{id}/members/{user}":          "member.set",
-	"DELETE /api/projects/{id}/members/{user}":       "member.remove",
-	"PUT /api/projects/{id}/credentials/{name}":      "credential.set",
-	"DELETE /api/projects/{id}/credentials/{name}":   "credential.remove",
-	"POST /api/workspaces/{id}/merge":                "workspace.merge",
-	"POST /api/workspaces/{id}/pull-request":         "workspace.pull_request",
-	"DELETE /api/workspaces/{id}":                    "workspace.discard",
-	"POST /api/workspaces/{id}/egress/grants":        "egress.grant",
-	"DELETE /api/egress-grants/{id}":                 "egress.revoke",
-	"POST /api/agents":                               "agent.start",
-	"POST /api/runs":                                 "run.start",
-	"POST /api/runs/{id}/cancel":                     "run.cancel",
+var auditRoutes = []struct{ route, action string }{
+	{"POST /api/auth/logout", "auth.logout"},
+	{"DELETE /api/me/passkeys/{id}", "passkey.remove"},
+	{"DELETE /api/me/sessions", "session.end_all"},
+	{"DELETE /api/me/sessions/{id}", "session.end"},
+	{"POST /api/me/invitation", "invitation.create"},
+	{"POST /api/me/tokens", "token.create"},
+	{"DELETE /api/me/tokens/{id}", "token.revoke"},
+	{"POST /api/cli-login/{code}", "token.cli_login"},
+	{"PUT /api/me/credentials/{name}", "credential.set"},
+	{"DELETE /api/me/credentials/{name}", "credential.remove"},
+	{"POST /api/users", "user.create"},
+	{"PATCH /api/users/{id}", "user.update"},
+	{"POST /api/users/{id}/invitation", "invitation.create"},
+	{"POST /api/projects", "project.add"},
+	{"DELETE /api/projects/{id}", "project.remove"},
+	{"POST /api/credentials/rotate-key", "credential.rotate_key"},
+	{"POST /api/auto-merge", "automerge.switch"},
+	{"POST /api/update", "daemon.update"},
+	{"POST /api/projects/{id}/triggers/{name}/pause", "trigger.pause"},
+	{"POST /api/projects/{id}/triggers/{name}/resume", "trigger.resume"},
+	{"PUT /api/projects/{id}/members/{user}", "member.set"},
+	{"DELETE /api/projects/{id}/members/{user}", "member.remove"},
+	{"PUT /api/projects/{id}/credentials/{name}", "credential.set"},
+	{"DELETE /api/projects/{id}/credentials/{name}", "credential.remove"},
+	{"POST /api/workspaces/{id}/merge", "workspace.merge"},
+	{"POST /api/workspaces/{id}/pull-request", "workspace.pull_request"},
+	{"DELETE /api/workspaces/{id}", "workspace.discard"},
+	{"POST /api/workspaces/{id}/egress/grants", "egress.grant"},
+	{"DELETE /api/egress-grants/{id}", "egress.revoke"},
+	{"POST /api/agents", "agent.start"},
+	{"POST /api/runs", "run.start"},
+	{"POST /api/runs/{id}/cancel", "run.cancel"},
 }
+
+// auditActions maps each audited route to its action.
+var auditActions = func() map[string]string {
+	m := make(map[string]string, len(auditRoutes))
+	for _, r := range auditRoutes {
+		m[r.route] = r.action
+	}
+	return m
+}()
 
 // auditObjects names the object of a route by its first path wildcard.
 var auditObjects = map[string]string{
