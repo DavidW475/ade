@@ -155,6 +155,7 @@ export function AccountPage() {
         </table>
       </div>
       {remove.isError && <Notice tone="bad">{errorMessage(remove.error)}</Notice>}
+      <Tokens />
       <div className="sectionhead">
         <h2>Sessions</h2>
         <button type="button" onClick={() => end.mutate(undefined)}>
@@ -287,3 +288,128 @@ export function UsersPage() {
     </>
   );
 }
+
+/** Personal API tokens for the CLI and scripts (#143). */
+function Tokens() {
+  const qc = useQueryClient();
+  const tokens = useQuery({ queryKey: ["tokens"], queryFn: accounts.tokens });
+  const [name, setName] = useState("");
+  const [scope, setScope] = useState("read");
+  const [days, setDays] = useState(90);
+  const [shown, setShown] = useState<string | null>(null);
+  const refresh = () => void qc.invalidateQueries({ queryKey: ["tokens"] });
+  const create = useMutation({
+    mutationFn: () => accounts.createToken(name, scope, days),
+    onSuccess: (r) => {
+      setShown(r.token);
+      setName("");
+      refresh();
+    },
+  });
+  const revoke = useMutation({ mutationFn: accounts.revokeToken, onSuccess: refresh });
+  return (
+    <>
+      <div className="sectionhead">
+        <h2>API tokens</h2>
+      </div>
+      <p className="hint">
+        For scripts and the CLI on other machines (<code>ade login {window.location.origin}</code> creates one for you). Send as{" "}
+        <code>Authorization: Bearer …</code>. Read tokens only read; write tokens have your permissions.
+      </p>
+      <form
+        className="inline"
+        onSubmit={(e) => {
+          e.preventDefault();
+          create.mutate();
+        }}
+      >
+        <input value={name} onChange={(e) => setName(e.target.value)} placeholder="name, e.g. CI" required aria-label="Token name" />
+        <select value={scope} onChange={(e) => setScope(e.target.value)} aria-label="Scope">
+          <option value="read">read</option>
+          <option value="write">write</option>
+        </select>
+        <select value={days} onChange={(e) => setDays(Number(e.target.value))} aria-label="Expiry">
+          <option value={30}>30 days</option>
+          <option value={90}>90 days</option>
+          <option value={365}>1 year</option>
+          <option value={0}>never</option>
+        </select>
+        <button type="submit" disabled={!name || create.isPending}>
+          Create token
+        </button>
+      </form>
+      {shown && (
+        <Notice tone="info" title="Copy the token now – it is shown only once">
+          <code className="wrap">{shown}</code>
+        </Notice>
+      )}
+      {(create.isError || revoke.isError) && <Notice tone="bad">{errorMessage(create.error ?? revoke.error)}</Notice>}
+      {tokens.data && tokens.data.length > 0 && (
+        <div className="tablewrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Name</th>
+                <th>Scope</th>
+                <th>Expires</th>
+                <th>Last used</th>
+                <th />
+              </tr>
+            </thead>
+            <tbody>
+              {tokens.data.map((t) => (
+                <tr key={t.id}>
+                  <td>{t.name}</td>
+                  <td>
+                    <Badge tone={t.scope === "write" ? "warn" : "neutral"}>{t.scope}</Badge>
+                  </td>
+                  <td>{t.expires_at ? formatTime(t.expires_at) : "never"}</td>
+                  <td>{t.last_used_at ? formatTime(t.last_used_at) : "–"}</td>
+                  <td>
+                    <button type="button" className="link" onClick={() => revoke.mutate(t.id)}>
+                      revoke
+                    </button>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </>
+  );
+}
+
+/** Confirmation of `ade login` (/cli-login?code=…). */
+export function CLILoginPage() {
+  const code = new URLSearchParams(window.location.search).get("code") ?? "";
+  const info = useQuery({ queryKey: ["cli-login", code], queryFn: () => accounts.cliLogin(code), retry: false });
+  const approve = useMutation({ mutationFn: () => accounts.approveCLILogin(code) });
+  return (
+    <div className="panel login">
+      <h1>Sign in the CLI</h1>
+      {info.isError && <Notice tone="bad">{errorMessage(info.error)}</Notice>}
+      {info.data &&
+        (approve.isSuccess ? (
+          <Notice tone="info" title="Done">
+            The CLI is signed in. You can close this page.
+          </Notice>
+        ) : (
+          <>
+            <p>
+              <strong>{info.data.name || "ade login"}</strong> asks for access to ADE with your permissions. Only confirm if the code matches the one in your
+              terminal:
+            </p>
+            <p className="mono" style={{ fontSize: "1.6rem" }}>
+              {code}
+            </p>
+            <button type="button" className="primary" disabled={approve.isPending} onClick={() => approve.mutate()}>
+              Confirm
+            </button>
+            {approve.isError && <Notice tone="bad">{errorMessage(approve.error)}</Notice>}
+          </>
+        ))}
+    </div>
+  );
+}
+

@@ -8,7 +8,7 @@ import { ApprovalsNavBadge } from "./components/approvals";
 import { AgentsPage } from "./pages/AgentsPage";
 import { ApprovalsPage } from "./pages/ApprovalsPage";
 import { AutoMergedPage } from "./pages/AutoMergedPage";
-import { AccountPage, InvitePage, PasskeyLogin, UsersPage } from "./pages/AccountPages";
+import { AccountPage, CLILoginPage, InvitePage, PasskeyLogin, UsersPage } from "./pages/AccountPages";
 import { IdePage } from "./pages/IdePage";
 import { ProjectPage } from "./pages/ProjectPage";
 import { ProjectsPage } from "./pages/ProjectsPage";
@@ -108,6 +108,7 @@ export function App() {
             <Route path="/auto-merged" element={<AutoMergedPage />} />
             <Route path="/account" element={<AccountPage />} />
             <Route path="/users" element={<UsersPage />} />
+            <Route path="/cli-login" element={<CLILoginPage />} />
             <Route path="/ide/:id" element={<IdePage />} />
             <Route
               path="/sessions/:id"

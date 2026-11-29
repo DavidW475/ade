@@ -58,7 +58,7 @@ func cmdInstallService(args []string, stdout, stderr io.Writer) error {
 		return err
 	}
 	// A daemon outside systemd holds the lock; the service would only restart and fail.
-	c := daemon.NewClient(cfg)
+	c := daemon.NewLocalClient(cfg)
 	if _, err := c.Health(ctx); err == nil && !m.Active(ctx) {
 		pid := daemon.RunningPID(cfg)
 		hint := "stop it first"
@@ -114,7 +114,7 @@ func cmdUninstallService(args []string, stdout, stderr io.Writer) error {
 // ensureRunning starts the daemon through systemd if the unit is installed for this
 // configuration, otherwise itself in the background.
 func ensureRunning(ctx context.Context, cfg *config.Config, cfgPath string) (h *api.HealthResponse, how string, err error) {
-	c := daemon.NewClient(cfg)
+	c := daemon.NewLocalClient(cfg)
 	if h, err := c.Health(ctx); err == nil {
 		return h, "", nil
 	} else if !errors.Is(err, daemon.ErrNotRunning) {
@@ -133,7 +133,7 @@ func ensureRunning(ctx context.Context, cfg *config.Config, cfgPath string) (h *
 		}
 		return h, "systemd", nil
 	}
-	h, _, err = daemon.EnsureRunning(ctx, cfg, cfgPath)
+	h, _, err = daemon.EnsureLocalRunning(ctx, cfg, cfgPath)
 	if err != nil {
 		return nil, "", err
 	}

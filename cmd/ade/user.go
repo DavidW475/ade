@@ -47,7 +47,7 @@ func cmdUser(args []string, stdout, stderr io.Writer) error {
 	if err != nil {
 		return err
 	}
-	if cfg.Remote == nil {
+	if name, _, _ := daemon.ActiveContext(); cfg.Remote == nil && name == "" {
 		return fmt.Errorf("user accounts need the remote listener – configure remote in config.yaml first (doc/guide.md)")
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)

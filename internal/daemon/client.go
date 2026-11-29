@@ -23,22 +23,56 @@ var ErrNotRunning = errors.New("ADE daemon is not running")
 type Client struct {
 	cfg  *config.Config
 	http *http.Client
+	// remote is the active remote context (nil: the local daemon); remoteErr an error loading it.
+	remote     *Context
+	remoteName string
+	remoteErr  error
 }
 
-// NewClient creates a client for the address from cfg.
+// NewClient creates a client for the local daemon from cfg – or for the active remote context
+// (ade login, ade context use).
 func NewClient(cfg *config.Config) *Client {
+	c := &Client{cfg: cfg, http: &http.Client{Timeout: 5 * time.Second}}
+	c.remoteName, c.remote, c.remoteErr = ActiveContext()
+	if c.remote != nil {
+		hc, err := c.remote.HTTPClient()
+		if err != nil {
+			c.remoteErr = err
+		} else {
+			hc.Timeout = 5 * time.Second
+			c.http = hc
+		}
+	}
+	return c
+}
+
+// NewLocalClient creates a client for the local daemon, ignoring remote contexts.
+func NewLocalClient(cfg *config.Config) *Client {
 	return &Client{cfg: cfg, http: &http.Client{Timeout: 5 * time.Second}}
 }
 
-func (c *Client) url(p string) string { return "http://" + c.cfg.Listen + p }
+// Remote returns the name of the active remote context ("" = local).
+func (c *Client) Remote() string { return c.remoteName }
+
+func (c *Client) url(p string) string {
+	if c.remote != nil {
+		return c.remote.base() + p
+	}
+	return "http://" + c.cfg.Listen + p
+}
 
 func (c *Client) newRequest(ctx context.Context, method, p string) (*http.Request, error) {
+	if c.remoteErr != nil {
+		return nil, c.remoteErr
+	}
 	req, err := http.NewRequestWithContext(ctx, method, c.url(p), nil)
 	if err != nil {
 		return nil, err
 	}
-	// The daemon only accepts localhost as host (ADR-008).
-	req.Host = "localhost:" + c.cfg.Port()
+	if c.remote == nil {
+		// The daemon only accepts localhost as host (ADR-008).
+		req.Host = "localhost:" + c.cfg.Port()
+	}
 	return req, nil
 }
 
@@ -130,9 +164,17 @@ func (e *APIError) Error() string { return e.Msg }
 // Do calls the API with the daemon secret. in is sent as JSON (nil: no body), the
 // response is decoded into out (nil: discard).
 func (c *Client) Do(ctx context.Context, method, p string, in, out any) error {
-	secret, err := os.ReadFile(c.cfg.SecretPath())
-	if err != nil {
-		return fmt.Errorf("read daemon secret: %w", err)
+	if c.remoteErr != nil {
+		return c.remoteErr
+	}
+	var secret []byte
+	if c.remote != nil {
+		secret = []byte(c.remote.Token)
+	} else {
+		var err error
+		if secret, err = os.ReadFile(c.cfg.SecretPath()); err != nil {
+			return fmt.Errorf("read daemon secret: %w", err)
+		}
 	}
 	var body io.Reader
 	if in != nil {
@@ -146,13 +188,16 @@ func (c *Client) Do(ctx context.Context, method, p string, in, out any) error {
 	if err != nil {
 		return err
 	}
-	req.Host = "localhost:" + c.cfg.Port()
+	if c.remote == nil {
+		req.Host = "localhost:" + c.cfg.Port()
+	}
 	req.Header.Set("Authorization", "Bearer "+strings.TrimSpace(string(secret)))
 	if in != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}
 	// Creating workspaces can take a while; the context's timeout applies here.
-	resp, err := (&http.Client{}).Do(req)
+	hc := &http.Client{Transport: c.http.Transport}
+	resp, err := hc.Do(req)
 	if err != nil {
 		return err
 	}

@@ -17,7 +17,19 @@ import (
 // EnsureRunning checks whether a daemon is running and otherwise starts `<exe> serve` in the background.
 // started is true if a new daemon was started.
 func EnsureRunning(ctx context.Context, cfg *config.Config, configPath string) (h *api.HealthResponse, started bool, err error) {
-	c := NewClient(cfg)
+	if c := NewClient(cfg); c.Remote() != "" || c.remoteErr != nil {
+		h, err := c.Health(ctx)
+		if err != nil {
+			return nil, false, fmt.Errorf("remote context %s: %w", c.Remote(), err)
+		}
+		return h, false, nil
+	}
+	return EnsureLocalRunning(ctx, cfg, configPath)
+}
+
+// EnsureLocalRunning is EnsureRunning for the local daemon, ignoring remote contexts.
+func EnsureLocalRunning(ctx context.Context, cfg *config.Config, configPath string) (h *api.HealthResponse, started bool, err error) {
+	c := NewLocalClient(cfg)
 	if h, err := c.Health(ctx); err == nil {
 		return h, false, nil
 	} else if !errors.Is(err, ErrNotRunning) {

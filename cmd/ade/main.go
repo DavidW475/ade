@@ -35,6 +35,8 @@ Commands:
   restart            stop and start the daemon again, e.g. after changing config.yaml
   serve              run the daemon in the foreground
   project            manage projects (add, list, remove)
+  login, logout      sign in to a remote ADE with an API token (ade login <url>)
+  context            switch between the local daemon and remote ADEs
   user               manage user accounts for the remote listener (add, list, invite, disable)
   run                start a run of a software factory (ade run feature --task "…")
   gc                 remove orphaned sandbox containers
@@ -110,6 +112,12 @@ func run(args []string, stdout, stderr io.Writer) error {
 		return cmdProject(rest, stdout, stderr)
 	case "user":
 		return cmdUser(rest, stdout, stderr)
+	case "login":
+		return cmdLogin(rest, stdout, stderr)
+	case "logout":
+		return cmdLogout(rest, stdout)
+	case "context":
+		return cmdContext(rest, stdout)
 	case "run":
 		return cmdRun(rest, stdout, stderr)
 	case "gc":
@@ -202,14 +210,14 @@ func cmdStart(args []string, stdout, stderr io.Writer) error {
 	}
 
 	if *remote {
-		link, err := daemon.NewClient(cfg).RemoteLoginURL(ctx)
+		link, err := daemon.NewLocalClient(cfg).RemoteLoginURL(ctx)
 		if err != nil {
 			return err
 		}
 		_, _ = fmt.Fprintf(stdout, "Open on the other machine (the link works once, for 2 minutes):\n  %s\n", link)
 		return nil
 	}
-	login, err := daemon.NewClient(cfg).LoginURL(ctx)
+	login, err := daemon.NewLocalClient(cfg).LoginURL(ctx)
 	if err != nil {
 		return err
 	}
