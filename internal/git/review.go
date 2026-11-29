@@ -201,7 +201,7 @@ func Push(ctx context.Context, repo, remote, branch string) error {
 // tokenHelper answers git's credential requests from the environment, so the token is never
 // on the command line or on disk. The empty helper before it switches off the helpers from the
 // user's configuration (a "store" helper would otherwise save the token).
-const tokenHelper = `!f() { test "$1" = get || exit 0; echo "username=$ADE_GIT_USER"; echo "password=$ADE_GIT_TOKEN"; }; f`
+const tokenHelper = `!f() { test "$1" = get || exit 0; echo "username=$ADE_GIT_USER"; echo "password=$ADE_GIT_TOKEN"; }; f` //nolint:gosec // G101: no credential, the helper reads it from the environment
 
 // PushWithToken pushes branch to the HTTPS URL with a token as password (#142): the token of
 // the user who delivers. The remote-tracking branches stay unchanged.
