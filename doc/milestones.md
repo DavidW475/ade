@@ -121,7 +121,7 @@ flowchart LR
 - Automatic WIP commit at the end of a session; branch via `fetch` into the main repository
 
 **Done when:**
-- [ ] Complete flow: task → agent → look at the diff → PR on GitHub
+- [x] Complete flow: task → agent → look at the diff → PR on GitHub
 - [x] The feedback loop produces a second commit on the same branch
 - [x] Discard removes workspace and branch without leftovers
 
@@ -163,7 +163,7 @@ in the UI).
 
 **Done when:**
 - [x] `curl https://example.com` in the container fails, `curl https://registry.npmjs.org` (preset `npm`) works
-- [ ] Claude Code works in the sandbox without the API key being readable in the container (`env`, files)
+- [x] Claude Code works in the sandbox without the API key being readable in the container (`env`, files)
 - [x] A program that ignores `HTTP_PROXY` does not reach the internet
 
 ---
