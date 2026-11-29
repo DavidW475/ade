@@ -570,3 +570,22 @@ ones as *superseded by ADR-xxx* instead of deleting them.
   open PR costs one provider call per interval. With `discard_after_merge` the run no longer shows
   the PR state, only that the workspace is gone.
 
+## ADR-033: Auto-merge: the human approves the policy, not each change
+
+- **Context:** with several factory runs a day, approving trivial changes by hand is the
+  bottleneck (M14). Guiding principle 3 required a human approval for every merge.
+- **Decision:** a project can approve a policy instead: `auto_merge` in `project.yaml` (from the
+  main repository). The runner evaluates it at the last human gate before `pull_request`; if every
+  condition holds (risk ≤ `max_risk` ≤ `medium` from ADR-030, passed checks for exactly these
+  changes from ADR-031, optional review condition, factory list, no workflows/`.ade/`, gate not
+  denied before, not switched off or paused), it approves the gate through the approval service
+  with `decided_by: policy` and the reasons. After the PR the action step waits for the PR's checks
+  (polling, ADR-032) and merges through the provider – never past branch protection or required
+  reviews. Anything unexpected (red checks, conflicts, timeout, pause) stops and leaves the PR to a
+  human. `auto_merge: false` in `config.yaml` and a pause in the dashboard (stored in a `settings`
+  table) switch it off for all projects.
+- **Consequences:** principle 3 now reads "a change or the policy that covers it". Every
+  automatic decision is traceable on the approval. The quality of auto-merged changes is as good
+  as the project's checks, CI and path classes; an agent cannot enable or widen the policy through
+  its own diff (`.ade/` is `critical` and read from the main repository).
+

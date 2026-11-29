@@ -58,6 +58,8 @@ const (
 type Gates interface {
 	RequestGate(ctx context.Context, a *store.Approval, decided func(*store.Approval)) error
 	Cancel(ctx context.Context, id, reason string) error
+	// DecideByPolicy approves a gate on behalf of the auto_merge policy (M14).
+	DecideByPolicy(ctx context.Context, id, reason string) error
 }
 
 // Options configures the runner.
@@ -76,6 +78,11 @@ type Options struct {
 	// 0 means the default, a negative one none).
 	LimitBackoff time.Duration
 	LimitMargin  time.Duration
+	// AutoMergeAllowed returns an error while auto-merge is switched off daemon-wide
+	// (config.yaml, pause in the dashboard); nil: allowed.
+	AutoMergeAllowed func(ctx context.Context) error
+	// PRCheckInterval overrides DefaultPRCheckInterval (tests).
+	PRCheckInterval time.Duration
 }
 
 // Runner runs runs. Every progress of a run happens under its lock in advance; it is
@@ -89,11 +96,13 @@ type Runner struct {
 	cancel context.CancelFunc
 	wg     sync.WaitGroup
 
-	mu      sync.Mutex
-	locks   map[string]*sync.Mutex
-	reopen  map[string]bool       // recreate gates after a restart
-	checks  map[string]*checksJob // running checks gates by run/row
-	closing bool
+	mu     sync.Mutex
+	locks  map[string]*sync.Mutex
+	reopen map[string]bool       // recreate gates after a restart
+	checks map[string]*checksJob // running checks gates by run/row
+	// prChecked is the last PR state check of runs waiting for auto-merge.
+	prChecked map[string]time.Time
+	closing   bool
 }
 
 // New creates the runner and registers it with the agent manager for status changes.
@@ -1269,15 +1278,18 @@ type gateDetail struct {
 	// version that exists at the time the gate opens.
 	Show []shownArtifact `json:"show,omitempty"`
 	// Key facts for the decision; each is only set if known. All for display only.
-	Risk      *risk.Assessment `json:"risk,omitempty"`
-	Checks    *gateChecks      `json:"checks,omitempty"`
-	Verdict   *gateVerdict     `json:"verdict,omitempty"`
-	Tests     *gateTests       `json:"tests,omitempty"`
-	Diff      *gateDiff        `json:"diff,omitempty"`
-	Pass      int              `json:"pass,omitempty"`
-	MaxPasses int              `json:"max_passes,omitempty"`
-	CostUSD   float64          `json:"cost_usd,omitempty"`
-	BudgetUSD float64          `json:"budget_usd,omitempty"`
+	Risk   *risk.Assessment `json:"risk,omitempty"`
+	Checks *gateChecks      `json:"checks,omitempty"`
+	// AutoMerge is the evaluation of the project's auto_merge policy (only at the gate that
+	// approves the pull request, if the project has a policy).
+	AutoMerge *autoMergeDecision `json:"auto_merge,omitempty"`
+	Verdict   *gateVerdict       `json:"verdict,omitempty"`
+	Tests     *gateTests         `json:"tests,omitempty"`
+	Diff      *gateDiff          `json:"diff,omitempty"`
+	Pass      int                `json:"pass,omitempty"`
+	MaxPasses int                `json:"max_passes,omitempty"`
+	CostUSD   float64            `json:"cost_usd,omitempty"`
+	BudgetUSD float64            `json:"budget_usd,omitempty"`
 }
 
 type shownArtifact struct {
@@ -1480,6 +1492,9 @@ func (r *Runner) openGate(ctx context.Context, run *store.Run, def *Step, st sto
 			d.Checks.Stale = true
 		}
 	}
+	if st.Kind == KindGate && policyGate(&f, def) {
+		d.AutoMerge = r.evalAutoMerge(ctx, run, &f, st, &d)
+	}
 	detail, _ := json.Marshal(d)
 	a := &store.Approval{
 		ProjectID: run.ProjectID, WorkspaceID: run.WorkspaceID,
@@ -1488,6 +1503,13 @@ func (r *Runner) openGate(ctx context.Context, run *store.Run, def *Step, st sto
 	runID := run.ID
 	if err := r.opts.Gates.RequestGate(ctx, a, func(*store.Approval) { r.kick(runID) }); err != nil {
 		return fmt.Errorf("create approval: %w", err)
+	}
+	if d.AutoMerge != nil && d.AutoMerge.Eligible {
+		if err := r.opts.Gates.DecideByPolicy(ctx, a.ID, autoMergeReason(d.AutoMerge)); err != nil {
+			r.log.Warn("auto-merge: approve gate", "run", run.ID, "err", err)
+		} else {
+			r.log.Info("gate approved by the auto_merge policy", "run", run.ID, "step", st.Name)
+		}
 	}
 	if err := r.opts.Store.UpdateRunStep(ctx, run.ID, st.Row, store.StepUpdate{
 		Status: store.Ptr(store.StepWaiting), ApprovalID: &a.ID, Started: st.StartedAt == nil,
@@ -1577,6 +1599,12 @@ func (r *Runner) deliver(ctx context.Context, run *store.Run, st store.RunStep) 
 	if err := json.Unmarshal(run.Definition, &f); err != nil {
 		return fmt.Errorf("read definition: %w", err)
 	}
+	auto := r.policyApproved(ctx, run)
+	if auto {
+		if w, err := r.opts.Workspaces.Get(ctx, run.WorkspaceID); err == nil && w.PRURL != "" {
+			return r.awaitMerge(ctx, run, st)
+		}
+	}
 	checks, err := r.requireChecks(ctx, run, &f)
 	if err != nil {
 		return err
@@ -1591,10 +1619,14 @@ func (r *Runner) deliver(ctx context.Context, run *store.Run, st store.RunStep) 
 	if err != nil {
 		return fmt.Errorf("pull request: %w", err)
 	}
+	r.log.Info("pull request of the run created", "run", run.ID, "url", w.PRURL)
+	if auto {
+		// The step keeps running until the PR's checks are green and ADE merged it.
+		return r.waitMsg(ctx, run, st, "auto-merge: waiting for the pull request's checks")
+	}
 	if err := r.opts.Store.UpdateRunStep(ctx, run.ID, st.Row, store.StepUpdate{Status: store.Ptr(store.StepDone), Ended: true}); err != nil {
 		return err
 	}
-	r.log.Info("pull request of the run created", "run", run.ID, "url", w.PRURL)
 	r.endRun(ctx, run, store.RunDone, "")
 	return nil
 }

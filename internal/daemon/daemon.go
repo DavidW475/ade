@@ -13,6 +13,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -135,6 +136,9 @@ func Run(ctx context.Context, cfg *config.Config, version string, log *slog.Logg
 	runs := factory.New(factory.Options{
 		Store: st, Projects: projects, Workspaces: workspaces, Agents: agents, Gates: approvals,
 		DataDir: cfg.DataDir, Logger: log,
+		AutoMergeAllowed: func(ctx context.Context) error {
+			return autoMergeSettings{cfg: cfg, st: st}.check(ctx)
+		},
 	})
 	if err := runs.Recover(ctx); err != nil {
 		return err
@@ -214,6 +218,7 @@ func Run(ctx context.Context, cfg *config.Config, version string, log *slog.Logg
 			Usage:      st,
 			Runs:       runs,
 			Triggers:   triggers,
+			AutoMerge:  autoMergeSettings{cfg: cfg, st: st},
 			// Like the manager: without configuration claude applies.
 			DefaultAdapter: defaultAdapter(cfg),
 		}),
@@ -605,4 +610,32 @@ func proxyMCP(cfg *config.Config, log *slog.Logger) func() map[string]proxy.MCPS
 		}
 		return out
 	}
+}
+
+// autoMergeSettings are the daemon-wide auto-merge switches: auto_merge in config.yaml and the
+// pause from the dashboard (stored in the database, so it survives a restart).
+type autoMergeSettings struct {
+	cfg *config.Config
+	st  *store.Store
+}
+
+func (a autoMergeSettings) AutoMergeState(ctx context.Context) (allowed, paused bool, err error) {
+	v, err := a.st.GetSetting(ctx, store.SettingAutoMergePaused)
+	return a.cfg.AutoMergeAllowed(), v == "true", err
+}
+
+func (a autoMergeSettings) SetAutoMergePaused(ctx context.Context, paused bool) error {
+	return a.st.SetSetting(ctx, store.SettingAutoMergePaused, strconv.FormatBool(paused))
+}
+
+// check returns why auto-merge may not run right now (nil: allowed).
+func (a autoMergeSettings) check(ctx context.Context) error {
+	allowed, paused, err := a.AutoMergeState(ctx)
+	switch {
+	case !allowed:
+		return errors.New("auto-merge is switched off in config.yaml (auto_merge: false)")
+	case err != nil || paused:
+		return errors.New("auto-merge is paused in the dashboard")
+	}
+	return nil
 }

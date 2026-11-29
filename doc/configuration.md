@@ -40,6 +40,7 @@ Global settings of the daemon. Changes take effect after a restart of the daemon
 | `mcp.<name>.url` | string | – | Remote MCP server (streamable HTTP, `https://` only) for Claude Code agents, e.g. `https://api.githubcopilot.com/mcp/`. `<name>` (lowercase letters, digits, `_`, `-`) becomes part of the tool names (`mcp__<name>__<tool>`). Read-only factory roles and adapters without the approval hook (codex) get no MCP servers. |
 | `mcp.<name>.token` | string | – | Reference (`env:VAR` or `file:PATH`) to a token sent as `Authorization: Bearer`. In the sandbox the egress proxy inserts it and the container only knows `http://proxy:8080/m/<name>`; locally Claude Code gets it through an environment variable, never as an argument. |
 | `mcp.<name>.headers` | map | – | Fixed, non-secret request headers sent with every request to the server, e.g. `X-MCP-Readonly: "true"` (GitHub: read-only tools; `X-MCP-Toolsets: "repos,issues"` limits toolsets). Plain text only (no `env:`/`file:`, no `${`; secrets belong in `token`). Names: letters, digits and `-`, at most 20 headers; values at most 1024 bytes without CR, LF or NUL. Not allowed: `Authorization`, `Proxy-Authorization`, `Host`, `Cookie`, `Content-Length`, `Transfer-Encoding`, `Connection`, `Upgrade`, `Te`, `Trailer`, `Keep-Alive`, `Mcp-Session-Id`. In the sandbox the egress proxy sets them and overwrites the client's values; locally they only go into `--mcp-config` and are not enforced. |
+| `auto_merge` | bool | `true` | `false` switches off auto-merge for all projects, whatever their `auto_merge` policy says. The dashboard can also pause it. |
 | `scm.azure.token` | string | – | Reference (`env:VAR` or `file:PATH`) to an Azure DevOps personal access token with the scopes *Code (read & write)* and *Work items (read & write)*. Used for pull requests and work items of Azure DevOps projects; stays in the daemon. GitHub needs nothing here (`gh auth login`). |
 | `defaults.adapter` | string | `claude` | Adapter for new agents when neither the dashboard nor `project.yaml` sets one. |
 | `defaults.sandbox` | bool | `true` | New workspaces run in the Docker sandbox (can be switched per start). |
@@ -97,6 +98,14 @@ allows anything.
 | `checks[].timeout` | duration | `15m` | Time limit of the command (at most `2h`); exceeding it counts as failed. |
 | `checks_required` | bool | `false` | Every factory with `action: pull_request` needs a `gate: checks` step. Triggered runs require it anyway as soon as the project has `checks`. |
 | `delivery.discard_after_merge` | bool | `false` | Discard a workspace (clone, container, branch `ade/<id>`) as soon as its pull request is merged at the provider. |
+| `auto_merge.enabled` | bool | `false` | Merge results of factory runs without a human when every condition holds ([factory.md](factory.md#3-execution)). |
+| `auto_merge.max_risk` | string | – | Highest risk level that is merged automatically: `low` or `medium` (required when enabled). |
+| `auto_merge.require.checks` | bool | `true` | A `gate: checks` of the run passed for exactly these changes. |
+| `auto_merge.require.ci` | bool | `true` | The pull request's checks at the provider are green before ADE merges. |
+| `auto_merge.require.review` | string | – | Factory condition that must be true, e.g. `review.verdict == 'approve'`. |
+| `auto_merge.strategy` | string | `merge` | `merge`, `squash` or `rebase` (as the provider allows). |
+| `auto_merge.factories` | list of strings | all | Only runs of these factories. |
+| `auto_merge.ci_timeout` | duration | `1h` | How long ADE waits for the PR's checks (at most `24h`); then the PR is left for a human. |
 | `triggers[].name` | string | – | Unique name of the trigger (lowercase letters, digits, `-`, `_`). |
 | `triggers[].factory` | string | – | Factory the trigger starts. |
 | `triggers[].inputs` | map | – | Fixed inputs of the run. With `github_issues`, `task` comes from the issue. |

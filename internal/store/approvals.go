@@ -53,17 +53,22 @@ type Approval struct {
 	CreatedAt   time.Time       `json:"created_at"`
 	ExpiresAt   time.Time       `json:"expires_at"`
 	DecidedAt   *time.Time      `json:"decided_at,omitempty"`
+	// DecidedBy is empty for a decision in the dashboard and DecidedByPolicy for auto-merge.
+	DecidedBy string `json:"decided_by,omitempty"`
 }
 
+// DecidedByPolicy marks approvals that the auto_merge policy granted (M14).
+const DecidedByPolicy = "policy"
+
 const approvalCols = `id, kind, project_id, workspace_id, session_id, title, detail, sandbox, status, decision, reason,
-	created_at, expires_at, decided_at`
+	created_at, expires_at, decided_at, decided_by`
 
 func scanApproval(row interface{ Scan(...any) error }) (*Approval, error) {
 	var a Approval
 	var detail, created, expires string
 	var decided sql.NullString
 	if err := row.Scan(&a.ID, &a.Kind, &a.ProjectID, &a.WorkspaceID, &a.SessionID, &a.Title, &detail, &a.Sandbox,
-		&a.Status, &a.Decision, &a.Reason, &created, &expires, &decided); err != nil {
+		&a.Status, &a.Decision, &a.Reason, &created, &expires, &decided, &a.DecidedBy); err != nil {
 		return nil, err
 	}
 	a.Detail = json.RawMessage(detail)
@@ -155,9 +160,14 @@ func (s *Store) ListApprovals(ctx context.Context, f ApprovalFilter) ([]*Approva
 // ResolveApproval sets status, decision and reason of a pending approval. If it is no
 // longer pending, it returns apperr.Conflict.
 func (s *Store) ResolveApproval(ctx context.Context, id, status, decision, reason string) (*Approval, error) {
-	res, err := s.db.ExecContext(ctx, `UPDATE approvals SET status = ?, decision = ?, reason = ?,
+	return s.ResolveApprovalBy(ctx, id, status, decision, reason, "")
+}
+
+// ResolveApprovalBy is ResolveApproval with the decider (DecidedBy).
+func (s *Store) ResolveApprovalBy(ctx context.Context, id, status, decision, reason, by string) (*Approval, error) {
+	res, err := s.db.ExecContext(ctx, `UPDATE approvals SET status = ?, decision = ?, reason = ?, decided_by = ?,
 		decided_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE id = ? AND status = ?`,
-		status, decision, reason, id, ApprovalPending)
+		status, decision, reason, by, id, ApprovalPending)
 	if err != nil {
 		return nil, err
 	}

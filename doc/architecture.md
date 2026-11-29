@@ -54,7 +54,8 @@ flowchart LR
    Everything the UI can do is also possible through the API (CLI, later mobile).
 2. **Isolation instead of trust.** Every agent has its own workspace; in the sandbox it cannot
    publish anything (no push, no secrets) – the daemon does that after review.
-3. **The human approves.** Merges, pushes and policy exceptions always go through an approval.
+3. **The human approves.** Merges, pushes and policy exceptions always go through an approval –
+   of the change itself or of a project policy that covers it (`auto_merge`, ADR-033).
 4. **Agent-agnostic.** Agent CLIs are connected through adapters, not hard-wired.
 5. **One binary, few dependencies.** Go + embedded frontend + SQLite (pure Go) + Docker.
 

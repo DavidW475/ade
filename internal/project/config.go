@@ -55,6 +55,59 @@ type Config struct {
 	ChecksRequired bool `yaml:"checks_required" json:"checks_required,omitempty"`
 	// Delivery configures what happens after delivery (#128).
 	Delivery *Delivery `yaml:"delivery" json:"delivery,omitempty"`
+	// AutoMerge merges low-risk results of factory runs without a human (M14, #137).
+	AutoMerge *AutoMerge `yaml:"auto_merge" json:"auto_merge,omitempty"`
+}
+
+// AutoMerge is the auto-merge policy of a project. The human approves the policy, not each
+// change; every condition must hold, otherwise the run waits at its gate as usual.
+type AutoMerge struct {
+	Enabled bool `yaml:"enabled" json:"enabled"`
+	// MaxRisk is the highest risk level that is merged automatically: low or medium.
+	MaxRisk string `yaml:"max_risk" json:"max_risk"`
+	// Require are the conditions besides the risk.
+	Require AutoMergeRequire `yaml:"require" json:"require"`
+	// Strategy is merge, squash or rebase (default merge).
+	Strategy string `yaml:"strategy" json:"strategy,omitempty"`
+	// Factories restricts the policy to these factories (empty: all).
+	Factories []string `yaml:"factories" json:"factories,omitempty"`
+	// CITimeout is how long ADE waits for the PR's checks (default 1h).
+	CITimeout time.Duration `yaml:"ci_timeout" json:"ci_timeout_ns,omitempty"`
+}
+
+// AutoMergeRequire are the conditions of the policy.
+type AutoMergeRequire struct {
+	// Checks: a gate: checks of the run passed for exactly these changes (default true).
+	Checks *bool `yaml:"checks" json:"checks,omitempty"`
+	// CI: the pull request's checks at the provider are green (default true).
+	CI *bool `yaml:"ci" json:"ci,omitempty"`
+	// Review is a factory condition that must be true, e.g. "review.verdict == 'approve'".
+	Review string `yaml:"review" json:"review,omitempty"`
+}
+
+// DefaultCITimeout is how long auto-merge waits for the PR's checks.
+const DefaultCITimeout = time.Hour
+
+// NeedChecks reports whether a passed checks gate is required.
+func (a *AutoMerge) NeedChecks() bool { return a.Require.Checks == nil || *a.Require.Checks }
+
+// NeedCI reports whether green PR checks are required.
+func (a *AutoMerge) NeedCI() bool { return a.Require.CI == nil || *a.Require.CI }
+
+// CIWait returns the effective CI timeout.
+func (a *AutoMerge) CIWait() time.Duration {
+	if a.CITimeout <= 0 {
+		return DefaultCITimeout
+	}
+	return a.CITimeout
+}
+
+// AutoMergeOn returns the policy if it is enabled (nil otherwise); c may be nil.
+func (c *Config) AutoMergeOn() *AutoMerge {
+	if c == nil || c.AutoMerge == nil || !c.AutoMerge.Enabled {
+		return nil
+	}
+	return c.AutoMerge
 }
 
 // Delivery configures the follow-up of delivered workspaces.
@@ -194,6 +247,33 @@ func (c *Config) validate(ctx context.Context) string {
 	}
 	if msg := c.Risk.Validate(); msg != "" {
 		return msg
+	}
+	if a := c.AutoMerge; a != nil {
+		switch a.MaxRisk {
+		case risk.Low, risk.Medium:
+		case "":
+			if a.Enabled {
+				return "auto_merge.max_risk: missing (low or medium)"
+			}
+		default:
+			return fmt.Sprintf("auto_merge.max_risk: %q is invalid (low or medium – high and critical are never merged automatically)", a.MaxRisk)
+		}
+		switch a.Strategy {
+		case "", "merge", "squash", "rebase":
+		default:
+			return fmt.Sprintf("auto_merge.strategy: %q is invalid (merge, squash, rebase)", a.Strategy)
+		}
+		for _, f := range a.Factories {
+			if !triggerNameRE.MatchString(f) {
+				return fmt.Sprintf("auto_merge.factories: %q is not a valid factory name", f)
+			}
+		}
+		if a.CITimeout < 0 || a.CITimeout > 24*time.Hour {
+			return "auto_merge.ci_timeout: at most 24h"
+		}
+		if len(a.Require.Review) > 500 {
+			return "auto_merge.require.review: at most 500 characters"
+		}
 	}
 	if len(c.Checks) > maxChecks {
 		return fmt.Sprintf("checks: at most %d", maxChecks)

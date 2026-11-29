@@ -113,6 +113,7 @@ registries, attacks on the kernel or the container runtime itself (zero-days).
 | Workflows in the PR branch (`.github/workflows/`) run with the repository's secrets | PRs are created by a push into the same repository; `pull_request` needs a gate before it, after which no writing role runs (#103). Without a gate (`unattended: true`) the run waits for an approval as soon as the diff changes `.github/workflows/`, `.github/actions/` or `.ade/`; gate and review highlight these paths | Unattended runs push other changes unreviewed, such as build scripts that an existing workflow calls |
 | Prompt injection through issue texts (triggers) | Only issues with a label (only users with triage permission set them); run in the sandbox; gate before the PR | The issue text itself comes from arbitrary users |
 | Malicious project configuration (`setup`, factories) | Registering a project means trusting its `.ade/` configuration; without a sandbox, setup and agent run on the host | Without a sandbox A2 = code execution on the host (a deliberate choice, notice in the dashboard) |
+| Auto-merge merges malicious or broken code without a human (M14) | Off unless the project sets `auto_merge` in `project.yaml` (read from the main repository, never from the workspace); only up to risk `medium` from deterministic rules (ADR-030) – workflows, CI files, `.ade/`, possible secrets and the project's critical paths are always `critical`; requires passed `gate: checks` for exactly these changes (ADR-031) and green PR checks at the provider; merge through the provider, so branch protection and required reviews apply; never after a human denied the gate; daemon-wide `auto_merge: false` and a pause; every decision is stored with `decided_by: policy` and reasons (ADR-033) | Code that passes the checks and stays below the risk threshold can still be wrong or malicious (e.g. a subtle backdoor in a small change); the risk rules depend on the project maintaining its critical paths |
 | Checkout filters during the merge | The merge in the main repository uses the filters from the *user's* configuration (e.g. LFS); `.gitattributes` from the result can only select among them | – |
 
 ### 4.6 Local access (A4, A5)
@@ -138,7 +139,8 @@ registries, attacks on the kernel or the container runtime itself (zero-days).
 1. **Without a sandbox** the agent has the user's permissions. The sandbox is the actual boundary.
 2. **Exfiltration through allowed targets** cannot be prevented without TLS interception (backlog).
 3. **Human review** is the last line against malicious code in the result, also in `.ade/` and
-   `.github/workflows/`.
+   `.github/workflows/`. With an `auto_merge` policy the project gives up that line for low-risk
+   changes and relies on its checks, CI and branch protection instead.
 4. **Kernel and runtime vulnerabilities** are beyond what ADE can do; rootless Docker or Podman
    reduce the damage (ADR-023).
 5. **Cookies are not bound to ports.** Local web services of another origin see the session

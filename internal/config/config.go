@@ -49,7 +49,13 @@ type Config struct {
 	MCP map[string]MCPServer `yaml:"mcp"`
 	// SCM configures access to SCM providers that need credentials of their own (M13).
 	SCM SCM `yaml:"scm"`
+	// AutoMerge false switches off auto-merge for all projects, whatever their policy says
+	// (default: allowed, M14).
+	AutoMerge *bool `yaml:"auto_merge"`
 }
+
+// AutoMergeAllowed reports whether projects may merge automatically.
+func (c *Config) AutoMergeAllowed() bool { return c.AutoMerge == nil || *c.AutoMerge }
 
 // SCM configures SCM providers. GitHub uses the gh login of the host and needs nothing here.
 type SCM struct {
