@@ -20,6 +20,7 @@ import (
 	"github.com/DavidW475/ade/internal/sandbox"
 	"github.com/DavidW475/ade/internal/store"
 	"github.com/DavidW475/ade/internal/trigger"
+	"github.com/DavidW475/ade/internal/update"
 	"github.com/DavidW475/ade/internal/workspace"
 )
 
@@ -70,6 +71,11 @@ type Options struct {
 	Members MemberStore
 	// Credentials are the encrypted credentials of users and projects (optional, #142).
 	Credentials *credential.Service
+	// Update is the self-updater (optional; without it /api/update is missing, #125). Restart
+	// is called after the new binary was installed; Busy counts running sessions and runs.
+	Update  *update.Updater
+	Restart func(update.Result)
+	Busy    func(ctx context.Context) (sessions, runs int, err error)
 }
 
 // Remote describes the remote listener: the public host and port of remote.public_url.
@@ -128,6 +134,7 @@ func New(opts Options) *Server {
 	s.routesMembers(mux)
 	s.routesCredentials(mux)
 	s.routesTriggers(mux)
+	s.routesUpdate(mux)
 	unknown := func(w http.ResponseWriter, _ *http.Request) {
 		writeError(w, http.StatusNotFound, "unknown API path")
 	}

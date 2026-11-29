@@ -40,11 +40,13 @@ import (
 	"github.com/DavidW475/ade/internal/store"
 	"github.com/DavidW475/ade/internal/tlscert"
 	"github.com/DavidW475/ade/internal/trigger"
+	"github.com/DavidW475/ade/internal/update"
 	"github.com/DavidW475/ade/internal/workspace"
 )
 
-// Run starts the daemon and blocks until ctx is done.
-func Run(ctx context.Context, cfg *config.Config, version string, log *slog.Logger) error {
+// Run starts the daemon and blocks until ctx is done. cfgPath is the absolute path of the
+// configuration (for the restart after a self-update).
+func Run(ctx context.Context, cfg *config.Config, cfgPath, version string, log *slog.Logger) error {
 	if err := privateDir(cfg.DataDir, log); err != nil {
 		return err
 	}
@@ -225,6 +227,9 @@ func Run(ctx context.Context, cfg *config.Config, version string, log *slog.Logg
 		}
 		go cleanupAccounts(ctx, accounts, log)
 	}
+	updater := NewUpdater(cfg, version, log)
+	go updater.Run(ctx, update.CheckInterval)
+	restart := newRestarter(cfg, cfgPath, log)
 	handler := api.New(api.Options{
 		Version:     version,
 		Port:        cfg.Port(),
@@ -247,6 +252,9 @@ func Run(ctx context.Context, cfg *config.Config, version string, log *slog.Logg
 		Users:       st,
 		Members:     st,
 		Credentials: creds,
+		Update:      updater,
+		Restart:     func(res update.Result) { restart.restart(updater, res) },
+		Busy:        busyCounter(st),
 		// Like the manager: without configuration claude applies.
 		DefaultAdapter: defaultAdapter(cfg),
 	})

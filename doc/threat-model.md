@@ -137,6 +137,7 @@ registries, attacks on the kernel or the container runtime itself (zero-days).
 |---|---|---|
 | Manipulated openvscode-server | Download with a fixed SHA-256 checksum | – |
 | Manipulated release or image | Checksums, SBOM and build provenance (attestation) for binary and images (#97); `install.sh` verifies the checksum | Verifying the attestation is up to the user (`gh attestation verify`) |
+| Manipulated self-update (#125, ADR-040) | Only HTTPS downloads of the release's own assets; SHA-256 from `checksums.txt` of the same release, `gh attestation verify` when gh is logged in; the new binary must run and report the expected version before it replaces the old one atomically; only the owner and admins may start it (`POST /api/update`, host/origin check); development builds never update; `update.check: false` makes no requests | Without gh, a compromised GitHub release (archive and checksums together) is not detected; the update check tells GitHub the daemon's IP address |
 | Known vulnerabilities in dependencies and Go | Toolchain pinned in `go.mod` (`toolchain`); `govulncheck` and `npm audit` on every PR and weekly; few dependencies, no cgo | Published binaries stay vulnerable until the next release |
 
 ## 5. Residual risks at a glance

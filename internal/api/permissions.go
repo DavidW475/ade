@@ -131,6 +131,8 @@ var routePerms = map[string]routePerm{
 	"POST /api/credentials/rotate-key": {permAdmin, noScope},
 	"POST /api/auto-merge":             {permAdmin, noScope},
 	"GET /api/auto-merge":              {permLogin, noScope},
+	"GET /api/update":                  {permLogin, noScope},
+	"POST /api/update":                 {permAdmin, noScope},
 
 	// Lists: filtered to the principal's projects in the handler.
 	"GET /api/projects":    {permLogin, noScope},

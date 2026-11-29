@@ -247,7 +247,7 @@ in the UI).
 
 - MCP servers for agents, provider integrations
 - Projects from a GitHub repository instead of a local clone (#124)
-- Self-update from the dashboard (#125)
+- Self-update from the dashboard (#125, done)
 
 **Done when:**
 - [ ] A project added as `github:owner/name` without a local checkout runs a factory up to a PR
