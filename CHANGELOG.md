@@ -6,6 +6,8 @@ section of each version as release notes.
 
 ## [Unreleased]
 
+## [0.9.0] – 2026-11-29
+
 ### Added
 
 - **Nodes (multi-host, preview)** (#147, ADR-047/048): another machine can enroll at a hub
@@ -387,7 +389,8 @@ First usable version: let agents work locally under WSL2, review their result an
 - Workspaces can also be created when `workspaces_dir` is on a different file system than the
   repository (#39).
 
-[Unreleased]: https://github.com/DavidW475/ade/compare/v0.8.0...HEAD
+[Unreleased]: https://github.com/DavidW475/ade/compare/v0.9.0...HEAD
+[0.9.0]: https://github.com/DavidW475/ade/compare/v0.8.0...v0.9.0
 [0.8.0]: https://github.com/DavidW475/ade/compare/v0.7.0...v0.8.0
 [0.7.0]: https://github.com/DavidW475/ade/compare/v0.6.0...v0.7.0
 [0.6.0]: https://github.com/DavidW475/ade/compare/v0.5.0...v0.6.0
