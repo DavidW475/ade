@@ -156,7 +156,18 @@ With user accounts, everybody's agents use **their own** provider keys: set them
 **Account** page under *Credentials* (Anthropic API key or `claude setup-token`, OpenAI key).
 Maintainers can set a key for the whole project in the project's *Members* panel; it applies to
 everybody without an own key. The keys in `config.yaml` (`providers`) are only used for the
-machine's owner and for triggers, unless `remote.share_host_credentials: true`. ADE stores the
+machine's owner and for triggers, unless `remote.share_host_credentials: true`.
+
+The same goes for **pushes, pull requests and merges**: set a GitHub token (classic with `repo`,
+or fine-grained with *Contents* and *Pull requests* read & write) or an Azure DevOps personal
+access token (*Code* read & write) under *Credentials*, or a maintainer sets one for the project.
+Then the pull requests you create, and those of the runs you start (including auto-merges), come
+from your account. ADE pushes over HTTPS with the token (an SSH remote is pushed to the same
+host over HTTPS; the token never touches the disk). Without a token a user's delivery fails with a
+hint, unless `remote.share_host_credentials: true`; the owner and triggers keep using the host's
+`gh` login and git credentials. Reading the pull request's state falls back to the host's login.
+
+ADE stores the
 keys encrypted (key file `data_dir/credentials.key`; `ade credentials rotate-key` replaces it) and
 never shows them again.
 
@@ -507,7 +518,9 @@ environment? The service only knows `PATH` from `ade install-service` and the va
 `~/.config/environment.d/`.
 
 **Create PR fails.** `gh auth status` must be logged in, and `origin` must point to GitHub.
-Pushes use your normal git credentials.
+Pushes use your normal git credentials. With user accounts a user needs an own GitHub (or Azure
+DevOps) token on the Account page, or a project token; with a token `origin` must be reachable
+over HTTPS.
 
 **Slow workspaces or setup.** Repositories under `/mnt/c` are slow; move them to `~/…`.
 Setup commands run in every new workspace, so keep them short or use an own image with the

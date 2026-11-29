@@ -79,6 +79,7 @@ func Run(ctx context.Context, cfg *config.Config, cfgPath, version string, log *
 		return err
 	}
 	pcreds := &providerCreds{cfg: cfg, svc: creds, st: st, log: log}
+	workspaces.SetSCMAuth(pcreds.scmAuth())
 	sb := newSandbox(cfg, version, pcreds.sandboxSecrets(), log)
 	var agents *agent.Manager
 	sb.SetEgressSink(func(ws string, evs []proxy.Event) {

@@ -433,7 +433,10 @@ func (e *azureHTTPError) Unwrap() error { return apperr.ErrConflict }
 
 // do sends a request with the token and decodes the JSON answer into out (nil: ignore).
 func (a *azure) do(ctx context.Context, method, u string, in, out any) error {
-	token, err := a.token()
+	token, err := tokenFrom(ctx), error(nil)
+	if token == "" {
+		token, err = a.token()
+	}
 	if err != nil {
 		return apperr.Invalid("Azure DevOps token (scm.azure.token in config.yaml): %v", err)
 	}

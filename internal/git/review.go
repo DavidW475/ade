@@ -198,6 +198,24 @@ func Push(ctx context.Context, repo, remote, branch string) error {
 	return err
 }
 
+// envAskHelper answers git's credential requests from the environment, so the token is never
+// on the command line or on disk. The empty helper before it switches off the helpers from the
+// user's configuration (a "store" helper would otherwise save the token).
+const envAskHelper = `!f() { test "$1" = get || exit 0; echo "username=$ADE_GIT_USER"; echo "password=$ADE_GIT_TOKEN"; }; f`
+
+// PushWithToken pushes branch to the HTTPS URL with a token as password (#142): the token of
+// the user who delivers. The remote-tracking branches stay unchanged.
+func PushWithToken(ctx context.Context, repo, url, branch, username, token string) error {
+	ref := "refs/heads/" + branch
+	_, err := Run(ctx, Cmd{
+		Dir: repo,
+		Args: []string{"-c", "credential.helper=", "-c", "credential.helper=" + envAskHelper, "-c", "credential.interactive=never",
+			"push", "--quiet", "--", url, ref + ":" + ref},
+		Env: []string{"ADE_GIT_USER=" + username, "ADE_GIT_TOKEN=" + token, "GIT_TERMINAL_PROMPT=0", "GIT_ASKPASS=", "SSH_ASKPASS="},
+	})
+	return err
+}
+
 // MaxBlob is the largest file Blob returns.
 const MaxBlob = 4 << 20
 

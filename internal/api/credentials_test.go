@@ -31,7 +31,7 @@ func TestCredentialsAPI(t *testing.T) {
 		t.Fatalf("list: %d %s", w.Code, w.Body)
 	}
 	noValue("list", w.Body)
-	if w := e.remote("PUT", "/api/me/credentials/github", dev, SetCredentialRequest{Value: "x"}); w.Code != http.StatusBadRequest {
+	if w := e.remote("PUT", "/api/me/credentials/gitlab", dev, SetCredentialRequest{Value: "x"}); w.Code != http.StatusBadRequest {
 		t.Fatalf("unknown name: %d", w.Code)
 	}
 	// The machine's owner has config.yaml instead.

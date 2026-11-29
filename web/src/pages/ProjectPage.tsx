@@ -392,7 +392,7 @@ function MembersPanel({ projectId }: { projectId: string }) {
       {(set.isError || remove.isError || members.isError) && <Notice tone="bad">{errorMessage(set.error ?? remove.error ?? members.error)}</Notice>}
       <CredentialsPanel
         owner={{ kind: "project", id: projectId }}
-        hint="Keys for everybody's agents in this project when they have none of their own. Maintainers set them."
+        hint="Keys and SCM tokens for everybody in this project who has none of their own (agents, push, pull requests). Maintainers set them."
       />
     </section>
   );

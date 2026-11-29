@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -542,5 +543,73 @@ esac
 	}
 	if _, err := e.m.Get(ctx, w.ID); !errors.Is(err, apperr.ErrNotFound) {
 		t.Fatalf("workspace not discarded: %v", err)
+	}
+}
+
+func TestDeliveryUsesTheUsersSCMToken(t *testing.T) {
+	e := setup(t, "")
+	ctx := context.Background()
+	remote := filepath.Join(t.TempDir(), "remote.git")
+	gitRun(t, e.repo, "init", "-q", "--bare", remote)
+	gitRun(t, e.repo, "remote", "add", "origin", remote)
+	tokens := filepath.Join(t.TempDir(), "tokens")
+	gh, _ := fakeGH(t, `echo "${GH_TOKEN:-host}" >> `+tokens+"\n"+`case "$1 $2" in
+"pr create") echo https://github.com/o/r/pull/7 ;;
+"pr view") echo '{"url":"https://github.com/o/r/pull/7","number":7,"state":"OPEN","mergeable":"MERGEABLE"}' ;;
+esac
+`)
+	e.m.SetGitHubCLI(gh)
+	type call struct {
+		user  string
+		write bool
+	}
+	var calls []call
+	e.m.SetSCMAuth(func(_ context.Context, projectID, user string, kind scm.Kind, write bool) (string, error) {
+		calls = append(calls, call{user, write})
+		if projectID != e.project.ID || kind != scm.GitHub {
+			t.Errorf("auth for %s %s", projectID, kind)
+		}
+		switch user {
+		case "alice":
+			return "alice-token", nil
+		case "bob":
+			return "", apperr.Invalid("no GitHub token for bob")
+		}
+		return "", nil
+	})
+
+	w := e.create()
+	writeFile(t, filepath.Join(w.Path, "new.txt"), "new\n")
+	// bob has no token: nothing is pushed.
+	if _, err := e.m.PullRequest(ctx, w.ID, PRRequest{Title: "T", Body: "B", User: "bob"}); err == nil || !strings.Contains(err.Error(), "bob") {
+		t.Fatalf("PR without a token: %v", err)
+	}
+	// alice's token can't be used with a remote that isn't HTTPS: refused instead of pushing
+	// with the host's credentials.
+	if _, err := e.m.PullRequest(ctx, w.ID, PRRequest{Title: "T", Body: "B", User: "alice"}); !errors.Is(err, apperr.ErrInvalid) || !strings.Contains(err.Error(), "HTTPS") {
+		t.Fatalf("PR with a token over a local remote: %v", err)
+	}
+	if out, _ := git.Output(ctx, remote, "branch", "--list"); out != "" {
+		t.Fatalf("pushed anyway: %q", out)
+	}
+	// The owner pushes with the host's credentials.
+	if _, err := e.m.PullRequest(ctx, w.ID, PRRequest{Title: "T", Body: "B"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.store.SetCreatedBy(ctx, "workspaces", w.ID, "alice"); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.m.MergePR(ctx, w.ID, "squash", "alice"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.m.RefreshPR(ctx, w.ID); err != nil {
+		t.Fatal(err)
+	}
+	want := []call{{"bob", true}, {"alice", true}, {"", true}, {"alice", true}, {"alice", false}}
+	if fmt.Sprint(calls) != fmt.Sprint(want) {
+		t.Errorf("auth calls = %v, want %v", calls, want)
+	}
+	if got, _ := os.ReadFile(tokens); string(got) != "host\nalice-token\nalice-token\n" {
+		t.Errorf("gh tokens = %q", got)
 	}
 }

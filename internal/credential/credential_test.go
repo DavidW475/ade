@@ -101,7 +101,7 @@ func TestResolveOrder(t *testing.T) {
 
 func TestSetValidates(t *testing.T) {
 	s, _, _ := open(t)
-	for _, tc := range []struct{ name, value string }{{"github", "x"}, {"anthropic", " "}, {"anthropic", "a\nb"}} {
+	for _, tc := range []struct{ name, value string }{{"gitlab", "x"}, {"anthropic", " "}, {"anthropic", "a\nb"}} {
 		if err := s.Set(context.Background(), User("u"), tc.name, tc.value, ""); err == nil {
 			t.Errorf("%q=%q accepted", tc.name, tc.value)
 		}

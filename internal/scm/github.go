@@ -178,6 +178,10 @@ func (g *gitHub) run(ctx context.Context, dir, stdin string, args ...string) (st
 	cmd := exec.CommandContext(ctx, g.bin, args...) //nolint:gosec // G204: fixed arguments, values from the project and the logged-in user
 	cmd.Dir = dir
 	cmd.Env = append(os.Environ(), "GH_PROMPT_DISABLED=1", "GH_NO_UPDATE_NOTIFIER=1", "NO_COLOR=1", "GIT_TERMINAL_PROMPT=0")
+	if t := tokenFrom(ctx); t != "" {
+		// The acting user's token wins over the host's gh login (github.com and Enterprise).
+		cmd.Env = append(cmd.Env, "GH_TOKEN="+t, "GH_ENTERPRISE_TOKEN="+t)
+	}
 	cmd.Stdin = strings.NewReader(stdin)
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr

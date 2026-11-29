@@ -11,6 +11,7 @@ import (
 	"github.com/DavidW475/ade/internal/agent"
 	"github.com/DavidW475/ade/internal/config"
 	"github.com/DavidW475/ade/internal/credential"
+	"github.com/DavidW475/ade/internal/scm"
 	"github.com/DavidW475/ade/internal/store"
 )
 
@@ -115,5 +116,37 @@ func TestCredentialFallbackOrder(t *testing.T) {
 	shared := newCredFixture(t, true)
 	if got := shared.pc.adapterEnv()("claude", agent.Scope{ProjectID: "p2", User: "carol"}); !slices.Equal(got, []string{"ANTHROPIC_API_KEY=sk-ant-api03-host"}) {
 		t.Errorf("carol with share_host_credentials: %q", got)
+	}
+}
+
+func TestSCMTokenOrder(t *testing.T) {
+	ctx := context.Background()
+	f := newCredFixture(t, false)
+	_ = f.svc.Set(ctx, credential.User("ua"), "github", "ghp_alice", "alice")
+	_ = f.svc.Set(ctx, credential.Project("p1"), "github", "ghp_project", "")
+	_ = f.svc.Set(ctx, credential.User("ua"), "azure", "pat-alice", "alice")
+	auth := f.pc.scmAuth()
+	for _, tc := range []struct {
+		project, user string
+		kind          scm.Kind
+		write         bool
+		want, err     string
+	}{
+		{"p1", "alice", scm.GitHub, true, "ghp_alice", ""},
+		{"p1", "alice", scm.Azure, true, "pat-alice", ""},
+		{"p1", "carol", scm.GitHub, true, "ghp_project", ""},
+		{"p1", "", scm.GitHub, true, "ghp_project", ""},
+		{"p2", "", scm.GitHub, true, "", ""},                  // owner, trigger: the host's login
+		{"p2", "carol", scm.GitHub, false, "", ""},            // reading may use the host's login
+		{"p2", "carol", scm.GitHub, true, "", "GitHub token"}, // writing may not
+		{"p1", "carol", scm.Azure, true, "", "Azure DevOps token"},
+	} {
+		got, err := auth(ctx, tc.project, tc.user, tc.kind, tc.write)
+		if got != tc.want || (tc.err == "") != (err == nil) || (err != nil && !strings.Contains(err.Error(), tc.err)) {
+			t.Errorf("%+v: %q, %v", tc, got, err)
+		}
+	}
+	if got, err := newCredFixture(t, true).pc.scmAuth()(ctx, "p2", "carol", scm.GitHub, true); got != "" || err != nil {
+		t.Errorf("carol with share_host_credentials: %q, %v", got, err)
 	}
 }

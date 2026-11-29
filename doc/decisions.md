@@ -736,3 +736,24 @@ ones as *superseded by ADR-xxx* instead of deleting them.
   empty user name); project budgets still apply to them. An approved allowance stays on the
   session: in the next day or month that session may spend up to the allowance instead of the
   budget. Like all budgets, the check comes after a turn, so a turn can overshoot.
+
+## ADR-042: Pushes and pull requests with the acting user's SCM token
+
+- **Context:** pushes, pull requests and merges used the host's `gh` login and git credentials,
+  so in a team every PR came from the machine's owner (#142).
+- **Decision:** the credential store (ADR-038) also holds `github` (GitHub token) and `azure`
+  (Azure DevOps PAT) per user and project. A delivery resolves the token of the acting user: the
+  user who clicks *Create PR*, the run's creator for a factory's `pull_request` step and for
+  auto-merges; then the project's. The token goes into the provider calls through the context
+  (`scm.WithToken`): `gh` gets `GH_TOKEN`/`GH_ENTERPRISE_TOKEN`, the Azure REST client uses it
+  instead of `scm.azure.token`. git pushes to the HTTPS URL of the remote (SSH remotes are
+  rewritten to HTTPS on the same host; plain HTTP and local paths are refused) with
+  `credential.helper=` followed by an inline helper that prints the token from an environment
+  variable, so the user's own helpers neither answer nor store it. Without a token a user's
+  write (push, PR, merge) fails with a hint, unless `remote.share_host_credentials`; the owner,
+  triggers and reads (PR state polling, with the workspace creator's token if there is one) use
+  the host's login.
+- **Consequences:** teams without tokens that relied on the host's `gh` login have to set tokens
+  or turn on `remote.share_host_credentials`. Pushing to the URL instead of the remote leaves the
+  main repository's remote-tracking branches unchanged. Issue triggers (listing issues,
+  comments) keep using the host's login.

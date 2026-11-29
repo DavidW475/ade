@@ -51,16 +51,51 @@ func (m *Manager) SetSCM(r *scm.Registry) {
 // SetGitHubCLI sets the path to the gh binary (default: gh in PATH).
 func (m *Manager) SetGitHubCLI(path string) { m.SetSCM(scm.New(scm.Options{GH: path})) }
 
-// provider returns the SCM provider of the project repository.
-func (m *Manager) provider(ctx context.Context, projectID, repo string) (scm.Provider, scm.Repo, error) {
+// SCMAuth returns the token of user ("" = the machine's owner, the daemon or a trigger) for
+// the SCM provider kind in the project (#142). An empty token without error means the host's
+// login (gh auth, scm.azure.token). write is set for calls that change something (push, pull
+// request, merge); reads may fall back to the host's login where writes may not.
+type SCMAuth func(ctx context.Context, projectID, user string, kind scm.Kind, write bool) (token string, err error)
+
+// SetSCMAuth sets how deliveries find the acting user's SCM token (default: always the host's
+// login).
+func (m *Manager) SetSCMAuth(fn SCMAuth) {
 	m.mu.Lock()
-	reg := m.scm
+	defer m.mu.Unlock()
+	m.scmAuth = fn
+}
+
+// provider returns the SCM provider of the project repository. The returned context carries
+// the token of user for the provider calls; token is "" for the host's login.
+func (m *Manager) provider(ctx context.Context, projectID, repo, user string, write bool) (p scm.Provider, r scm.Repo, pctx context.Context, token string, err error) {
+	m.mu.Lock()
+	reg, auth := m.scm, m.scmAuth
 	m.mu.Unlock()
 	var o *scm.Override
 	if v, err := m.projects.Get(ctx, projectID); err == nil && v.Config != nil {
 		o = v.Config.SCM
 	}
-	return reg.Resolve(ctx, repo, Remote, o)
+	p, r, err = reg.Resolve(ctx, repo, Remote, o)
+	if err != nil || auth == nil {
+		return p, r, ctx, "", err
+	}
+	if token, err = auth(ctx, projectID, user, p.Kind(), write); err != nil {
+		return nil, scm.Repo{}, ctx, "", err
+	}
+	return p, r, scm.WithToken(ctx, token), token, nil
+}
+
+// push pushes the workspace branch to the project's remote: with the user's token over HTTPS
+// if there is one, else with the host's git credentials.
+func push(ctx context.Context, p *store.Project, kind scm.Kind, repo scm.Repo, branch, token string) error {
+	if token == "" {
+		return git.Push(ctx, p.RepoPath, Remote, branch)
+	}
+	t, ok := repo.PushTarget(kind)
+	if !ok {
+		return apperr.Invalid("remote %q (%s) can't be reached over HTTPS, so your SCM token can't be used for the push", Remote, repo.URL)
+	}
+	return git.PushWithToken(ctx, p.RepoPath, t.URL, branch, t.Username, token)
 }
 
 func (m *Manager) checkBusy(ctx context.Context, id string) error {
@@ -338,6 +373,9 @@ type PRRequest struct {
 	// Closes is an issue that the pull request closes on merge (0: none); the provider writes
 	// the matching line at the top of the description.
 	Closes int `json:"closes,omitempty"`
+	// User is the name of the user who delivers (set by the API and the factory, "" = the
+	// owner or a trigger); push and pull request use their SCM token (#142).
+	User string `json:"-"`
 }
 
 // PullRequest pushes the branch from the host to the remote and creates a pull request through
@@ -363,7 +401,7 @@ func (m *Manager) PullRequest(ctx context.Context, id string, req PRRequest) (*s
 	if err != nil {
 		return nil, err
 	}
-	prov, repo, err := m.provider(ctx, p.ID, p.RepoPath)
+	prov, repo, sctx, token, err := m.provider(ctx, p.ID, p.RepoPath, req.User, true)
 	if err != nil {
 		return nil, err
 	}
@@ -375,12 +413,15 @@ func (m *Manager) PullRequest(ctx context.Context, id string, req PRRequest) (*s
 	}
 
 	pctx, cancel := context.WithTimeout(ctx, PushTimeout)
-	err = git.Push(pctx, p.RepoPath, Remote, w.Branch)
+	err = push(pctx, p, prov.Kind(), repo, w.Branch, token)
 	cancel()
+	if errors.Is(err, apperr.ErrInvalid) {
+		return nil, err
+	}
 	if err != nil {
 		return nil, apperr.Conflict("push to %s failed: %v", Remote, err)
 	}
-	m.log.Info("branch pushed", "id", id, "remote", Remote, "branch", w.Branch)
+	m.log.Info("branch pushed", "id", id, "remote", Remote, "branch", w.Branch, "user_token", token != "")
 	if w.PRURL != "" {
 		return w, nil
 	}
@@ -397,7 +438,7 @@ func (m *Manager) PullRequest(ctx context.Context, id string, req PRRequest) (*s
 			req.Body = d.Body
 		}
 	}
-	pr, err := prov.CreatePR(ctx, repo, scm.PRSpec{Head: w.Branch, Base: w.BaseBranch, Title: req.Title, Body: req.Body, Draft: req.Draft, Closes: req.Closes})
+	pr, err := prov.CreatePR(sctx, repo, scm.PRSpec{Head: w.Branch, Base: w.BaseBranch, Title: req.Title, Body: req.Body, Draft: req.Draft, Closes: req.Closes})
 	if err != nil {
 		return nil, err
 	}
