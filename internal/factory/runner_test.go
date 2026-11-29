@@ -1050,9 +1050,14 @@ func TestRunParallelLimit(t *testing.T) {
 	}
 	id := v.ID
 	// The limited member makes the run limited (not running); the other member is not waiting.
-	waitFor(t, "run limited", func() bool { return e.run(id).Status == store.RunLimited })
-	r := e.run(id)
-	if r.Steps[1].WaitUntil == nil || r.Steps[2].WaitUntil != nil {
+	// Status and steps from the same snapshot: a second read could already see the review
+	// resumed after the limit (#167).
+	var r *store.Run
+	waitFor(t, "run limited with the review waiting", func() bool {
+		r = e.run(id)
+		return r.Status == store.RunLimited && r.Steps[1].WaitUntil != nil
+	})
+	if r.Steps[2].WaitUntil != nil {
 		t.Fatalf("steps during limit: review %+v, test %+v", r.Steps[1], r.Steps[2])
 	}
 	waitFor(t, "run done", func() bool {
