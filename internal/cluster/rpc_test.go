@@ -47,7 +47,9 @@ func TestCalls(t *testing.T) {
 			}
 			return map[string]string{"text": strings.ToUpper(in.Text)}, nil
 		},
-		"missing": func(context.Context, json.RawMessage) (any, error) { return nil, apperr.NotFound("workspace w1 not found") },
+		"missing": func(context.Context, json.RawMessage) (any, error) {
+			return nil, apperr.NotFound("workspace w1 not found")
+		},
 		"slow": func(ctx context.Context, _ json.RawMessage) (any, error) {
 			<-ctx.Done() // the hub's deadline travels with the call
 			return nil, ctx.Err()
