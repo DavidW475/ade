@@ -793,3 +793,18 @@ ones as *superseded by ADR-xxx* instead of deleting them.
   only breaks the OIDC button. Passwords stay out; passkeys keep working next to OIDC. A user
   removed at the provider keeps an existing ADE session until it expires or an admin disables
   the account.
+
+## ADR-045: Users execute only in the sandbox
+
+- **Context:** without a sandbox, agents, terminals, the IDE and workspace setup run as ADE's own
+  user. With user accounts every developer could do that and read `data_dir`: every user's
+  credentials, the database, and so admin rights (found in the review #145, #182).
+- **Decision:** users who aren't admins may only execute in sandbox workspaces. The API refuses
+  for them (403) creating a workspace without sandbox, starting agents and runs or the IDE in
+  one, terminal and input to its sessions, feedback, and allowing tool calls of agents on the
+  host (denying stays possible). New workspaces and runs of such users default to the sandbox.
+  The owner and admins are trusted with the host. `remote.users_without_sandbox: true` lifts the
+  rule for teams that trust each other with the host.
+- **Consequences:** a team server needs a working container runtime for its users. Existing host
+  workspaces stay readable for users (diffs, sessions), but they can't run anything in them.
+

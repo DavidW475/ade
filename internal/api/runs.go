@@ -56,6 +56,9 @@ func (s *Server) handleStartRun(w http.ResponseWriter, r *http.Request) {
 	if !s.requireProject(w, r, permWork, req.ProjectID) {
 		return
 	}
+	if !s.sandboxFor(w, r, &req.Sandbox) {
+		return
+	}
 	if u := PrincipalOf(r).User; u != nil {
 		req.CreatedBy = u.Name
 	}

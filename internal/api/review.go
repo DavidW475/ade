@@ -97,6 +97,9 @@ func (s *Server) handleFeedback(w http.ResponseWriter, r *http.Request) {
 		s.writeAppError(w, err)
 		return
 	}
+	if !s.requireSandboxWorkspace(w, r, r.PathValue("id")) {
+		return
+	}
 	sess, err := s.opts.Agents.Feedback(r.Context(), r.PathValue("id"), req)
 	if err != nil {
 		s.writeAppError(w, err)

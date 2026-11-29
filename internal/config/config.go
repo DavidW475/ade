@@ -85,6 +85,9 @@ type Remote struct {
 	// ShareHostCredentials: sessions of users fall back to the host's provider credentials
 	// if neither the user nor the project has one (M15, #142).
 	ShareHostCredentials bool `yaml:"share_host_credentials"`
+	// UsersWithoutSandbox lets users who aren't admins run agents, terminals and IDEs outside
+	// the sandbox, as the daemon's user (#182). Dangerous: they can read data_dir.
+	UsersWithoutSandbox bool `yaml:"users_without_sandbox"`
 }
 
 // TLS names the certificate of the remote listener.

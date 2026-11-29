@@ -55,6 +55,9 @@ type Options struct {
 	Approvals *approval.Service
 	// Usage returns costs and tokens (optional; without it GET /api/usage is missing).
 	Usage UsageStore
+	// UsersWithoutSandbox lets users who aren't admins run agents, terminals and IDEs outside
+	// the sandbox (remote.users_without_sandbox, #182).
+	UsersWithoutSandbox bool
 	// OIDC is the OIDC login of the remote listener (optional, #165).
 	OIDC *account.OIDC
 	// Audit is the audit log (optional; without it nothing is recorded and GET /api/audit is

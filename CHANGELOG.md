@@ -8,6 +8,14 @@ section of each version as release notes.
 
 ### Security
 
+- **Users only work in the sandbox** (#182, ADR-045): users who aren't admins can no longer start
+  agents, runs, terminals or the IDE in workspaces without sandbox, create such workspaces or
+  allow their tool calls – outside the sandbox everything runs as ADE's own user, who can read
+  all credentials. New workspaces of users go into the sandbox; `remote.users_without_sandbox:
+  true` restores the old behaviour.
+
+### Security
+
 - **Security review of remote and multi-user operation** (#145): a user's IDE session now ends
   within seconds after logout, disabling the account or losing the project role (it stayed valid
   for 7 days); open terminals and event streams of users are closed the same way; lasting network

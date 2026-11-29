@@ -132,7 +132,8 @@ func newPermEnv(t *testing.T, extra ...func(*Options, *store.Store)) (e *account
 }
 
 func TestProjectPermissions(t *testing.T) {
-	e, p1, p2, ws1, ws2 := newPermEnv(t)
+	// Host workspaces for users (remote.users_without_sandbox): the test has no sandbox.
+	e, p1, p2, ws1, ws2 := newPermEnv(t, func(o *Options, _ *store.Store) { o.UsersWithoutSandbox = true })
 	_, dev := e.register("dev", store.RoleMember)
 	_, view := e.register("view", store.RoleViewer)
 	_, admin := e.register("root", store.RoleAdmin)

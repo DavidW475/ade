@@ -76,6 +76,10 @@ func (s *Server) handleDecideApproval(w http.ResponseWriter, r *http.Request) {
 		if cur.Kind == store.ApprovalGate && req.Decision == store.DecisionAllow && !s.fourEyesOK(w, r, cur, req.Override) {
 			return
 		}
+		// A tool call outside the sandbox runs on the host (#182).
+		if cur.Kind == store.ApprovalTool && req.Decision != store.DecisionDeny && !s.requireSandbox(w, r, cur.Sandbox) {
+			return
+		}
 		// A lasting network exception needs the same role as adding one directly (#145).
 		if (req.Decision == store.DecisionAllowWorkspace || req.Decision == store.DecisionAllowProject) &&
 			!s.requireProject(w, r, permMaintain, cur.ProjectID) {
