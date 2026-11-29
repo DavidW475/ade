@@ -91,7 +91,8 @@ type Runner struct {
 
 	mu      sync.Mutex
 	locks   map[string]*sync.Mutex
-	reopen  map[string]bool // recreate gates after a restart
+	reopen  map[string]bool       // recreate gates after a restart
+	checks  map[string]*checksJob // running checks gates by run/row
 	closing bool
 }
 
@@ -257,6 +258,9 @@ func (r *Runner) Start(ctx context.Context, req StartRequest) (*View, error) {
 	if err := r.checkRoles(f); err != nil {
 		return nil, err
 	}
+	if err := validateChecks(f, p.Config, req.Trigger != ""); err != nil {
+		return nil, err
+	}
 	if req.RequireBudget && (f.Budget == nil || f.Budget.MaxCostUSD <= 0) {
 		return nil, apperr.Invalid("factory %s has no budget.max_cost_usd – automatically started runs need one (or allow_unbudgeted: true on the trigger)", f.Name)
 	}
@@ -292,6 +296,9 @@ func (r *Runner) Start(ctx context.Context, req StartRequest) (*View, error) {
 		st := store.RunStep{Name: s.Step.Step, Kind: s.Kind(), Role: s.Role}
 		if role := f.Roles[s.Role]; role != nil {
 			st.ReadOnly, st.Output = role.ReadOnly(), role.Output()
+		}
+		if s.Kind() == KindChecks {
+			st.Output = ChecksArtifact
 		}
 		if s.Group >= 0 {
 			st.Group = store.Ptr(s.Group)
@@ -493,6 +500,7 @@ func (r *Runner) Cancel(ctx context.Context, id string) (*View, error) {
 			r.endRow(ctx, run, st, store.StepCanceled, "canceled")
 		}
 	}
+	r.cancelChecks(run.ID)
 	r.endRun(ctx, run, store.RunCanceled, "canceled by hand")
 	return r.Get(ctx, id)
 }
@@ -575,6 +583,8 @@ func (r *Runner) step(ctx context.Context, run *store.Run) (more bool, err error
 			return r.startRole(ctx, run, &f, st, 1)
 		case KindGate:
 			return false, r.openGate(ctx, run, def, st)
+		case KindChecks:
+			return false, r.startChecks(ctx, run, st, def)
 		case KindAction:
 			return false, r.deliver(ctx, run, st)
 		case KindDecision:
@@ -584,6 +594,9 @@ func (r *Runner) step(ctx context.Context, run *store.Run) (more bool, err error
 	}
 	switch st.Status {
 	case store.StepRunning:
+		if st.Kind == KindChecks {
+			return r.pollChecks(ctx, run, st, def)
+		}
 		if st.Kind == KindAction {
 			// Interrupted by a restart: try again (an existing PR is only
 			// updated).
@@ -1253,6 +1266,7 @@ type gateDetail struct {
 	Show []shownArtifact `json:"show,omitempty"`
 	// Key facts for the decision; each is only set if known. All for display only.
 	Risk      *risk.Assessment `json:"risk,omitempty"`
+	Checks    *gateChecks      `json:"checks,omitempty"`
 	Verdict   *gateVerdict     `json:"verdict,omitempty"`
 	Tests     *gateTests       `json:"tests,omitempty"`
 	Diff      *gateDiff        `json:"diff,omitempty"`
@@ -1279,6 +1293,14 @@ type gateTests struct {
 	Artifact string `json:"artifact"`
 	Passed   int    `json:"passed"`
 	Failed   int    `json:"failed"`
+}
+
+type gateChecks struct {
+	Passed bool     `json:"passed"`
+	Total  int      `json:"total"`
+	Failed []string `json:"failed,omitempty"`
+	// Stale: the workspace changed after the checks ran.
+	Stale bool `json:"stale,omitempty"`
 }
 
 type gateDiff struct {
@@ -1448,6 +1470,12 @@ func (r *Runner) openGate(ctx context.Context, run *store.Run, def *Step, st sto
 	} else {
 		d.Risk = a
 	}
+	if c := r.latestChecks(run); c != nil && c.Skipped == "" {
+		d.Checks = &gateChecks{Passed: c.Passed, Total: len(c.Checks), Failed: c.Failed()}
+		if state, err := r.opts.Workspaces.State(ctx, run.WorkspaceID); err == nil && state != c.State {
+			d.Checks.Stale = true
+		}
+	}
 	detail, _ := json.Marshal(d)
 	a := &store.Approval{
 		ProjectID: run.ProjectID, WorkspaceID: run.WorkspaceID,
@@ -1541,13 +1569,21 @@ func (r *Runner) deliver(ctx context.Context, run *store.Run, st store.RunStep) 
 			return r.openGate(ctx, run, nil, st)
 		}
 	}
+	var f Factory
+	if err := json.Unmarshal(run.Definition, &f); err != nil {
+		return fmt.Errorf("read definition: %w", err)
+	}
+	checks, err := r.requireChecks(ctx, run, &f)
+	if err != nil {
+		return err
+	}
 	d, err := r.opts.Workspaces.PullRequestDraft(ctx, run.WorkspaceID)
 	if err != nil {
 		return err
 	}
 	pctx, cancel := context.WithTimeout(ctx, workspace.PushTimeout+time.Minute)
 	defer cancel()
-	w, err := r.opts.Workspaces.PullRequest(pctx, run.WorkspaceID, workspace.PRRequest{Title: d.Title, Body: r.prBody(run, d.Body), Closes: run.Closes})
+	w, err := r.opts.Workspaces.PullRequest(pctx, run.WorkspaceID, workspace.PRRequest{Title: d.Title, Body: r.prBody(run, checksTable(checks)+d.Body), Closes: run.Closes})
 	if err != nil {
 		return fmt.Errorf("pull request: %w", err)
 	}
@@ -1729,8 +1765,12 @@ func (r *Runner) prompt(ctx context.Context, run *store.Run, f *Factory, st stor
 	for _, in := range role.Inputs {
 		from := ""
 		for _, s := range execs {
-			if s.Output == in && s.Status == store.StepDone {
+			// A checks gate that failed and jumped back still produced its result.
+			if s.Output == in && (s.Status == store.StepDone || (s.Kind == KindChecks && s.Status == store.StepLooped)) {
 				from = fmt.Sprintf(" (step %s, role %s", s.Name, s.Role)
+				if s.Kind == KindChecks {
+					from = fmt.Sprintf(" (step %s, run by ADE", s.Name)
+				}
 				if s.Iteration > 1 {
 					from += fmt.Sprintf(", pass %d", s.Iteration)
 				}

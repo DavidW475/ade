@@ -200,7 +200,9 @@ function Execution({ run, step, latest }: { run: Run; step: RunStep; latest: boo
   const gate = step.approval_id ? pending.data?.find((a) => a.id === step.approval_id) : undefined;
   const plan = run.plan?.[step.index];
   const artifact = step.output ? run.artifacts.find((a) => a.name === step.output) : undefined;
-  const hasVersion = !!artifact && step.status === "done" && (artifact.iterations?.includes(step.iteration) ?? latest);
+  // A checks gate also keeps its result when it failed or jumped back.
+  const finished = step.status === "done" || (step.kind === "checks" && (step.status === "looped" || step.status === "failed"));
+  const hasVersion = !!artifact && finished && (artifact.iterations?.includes(step.iteration) ?? latest);
   const validating = step.kind === "role" && (step.fixes ?? 0) > 0;
   return (
     <>
@@ -245,6 +247,12 @@ function Execution({ run, step, latest }: { run: Run; step: RunStep; latest: boo
             <p className="hint">Approved.</p>
           ) : null}
         </>
+      )}
+      {step.kind === "checks" && (
+        <p className="hint">
+          ADE runs the project's checks (<code>checks</code> in <code>.ade/project.yaml</code>) in the workspace; the result is{" "}
+          <code>checks.json</code>.
+        </p>
       )}
       {step.kind === "action" && (
         <p className="hint">

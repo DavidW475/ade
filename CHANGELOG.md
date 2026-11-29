@@ -8,6 +8,13 @@ section of each version as release notes.
 
 ### Added
 
+- **Checks gate** (#130, ADR-031): `checks` in `project.yaml` (e.g. `make test`, `make lint`) and the
+  factory step `gate: checks` – the daemon runs the commands in the workspace (in the sandbox
+  container), stores `checks.json`, jumps back with `on_fail` and only creates the pull request
+  when the checks passed for exactly the changes in it; the PR gets a checks table and gate cards
+  show the result. `checks_required` makes the step mandatory; triggered runs require it when the
+  project has checks. The `feature`, `bugfix` and `refactor` templates got a `quality` step; this
+  repository runs `make test` and `make lint`.
 - **Risk assessment** (M14, #136, ADR-030): the daemon rates every change `low`, `medium`,
   `high` or `critical` from fixed rules and the project's path classes (`risk` in
   `project.yaml`). Gate cards and the review panel show the level with its reasons

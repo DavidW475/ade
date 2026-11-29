@@ -19,7 +19,7 @@ roles:
     model: sonnet
     permissions: write
     prompt: prompts/bugfix-fixer.md
-    inputs: [repro.json, test.json]
+    inputs: [repro.json, test.json, checks.json]
     outputs: [fix.md]
 
   tester:
@@ -44,6 +44,10 @@ flow:
   - step: decide
     when: "test.failed > 0"
     goto: fix
+    max_iterations: 3
+  - step: quality
+    gate: checks           # ADE runs checks from .ade/project.yaml (skipped without checks)
+    on_fail: { goto: fix }
     max_iterations: 3
   - step: final
     gate: human

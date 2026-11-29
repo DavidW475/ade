@@ -92,6 +92,10 @@ allows anything.
 | `risk.paths.low` | list of globs | – | Files only here (e.g. `doc/**`, `*.md`) add no size points. |
 | `risk.thresholds.low` | int | `20` | Highest score that still counts as `low`. |
 | `risk.thresholds.medium` | int | `50` | Highest score that still counts as `medium`; above is `high`. |
+| `checks[].name` | string | – | Name of a quality check (lowercase letters, digits, `-`, `_`), e.g. `test`. |
+| `checks[].run` | string | – | Shell command, run by `gate: checks` in the workspace (in the sandbox container for sandbox workspaces). Exit code 0 = passed. |
+| `checks[].timeout` | duration | `15m` | Time limit of the command (at most `2h`); exceeding it counts as failed. |
+| `checks_required` | bool | `false` | Every factory with `action: pull_request` needs a `gate: checks` step. Triggered runs require it anyway as soon as the project has `checks`. |
 | `triggers[].name` | string | – | Unique name of the trigger (lowercase letters, digits, `-`, `_`). |
 | `triggers[].factory` | string | – | Factory the trigger starts. |
 | `triggers[].inputs` | map | – | Fixed inputs of the run. With `github_issues`, `task` comes from the issue. |
@@ -216,13 +220,15 @@ replaces it.
 | `roles.<name>.sandbox` | – | – | Not allowed: the sandbox applies to the whole run and is chosen at start. |
 | `flow[].step` | string | – | Unique name of the step; conditions refer to it (`review.verdict`). |
 | `flow[].role` | string | – | Runs the role as an agent session. |
-| `flow[].gate` | string | – | `human`: waits for an approval in the dashboard (valid for 7 days). |
+| `flow[].gate` | string | – | `human`: waits for an approval in the dashboard (valid for 7 days). `checks`: ADE runs the project's `checks` in the workspace; the step passes only if all succeed (result `checks.json`). Without `checks` in `project.yaml` the step is skipped. |
 | `flow[].action` | string | – | `pull_request`: pushes the branch and opens a PR; only as the last step. |
 | `flow[].when` | string | – | Condition. On `role`, `gate` or `action`: the step is skipped if false. Without those (a decision): jump to `goto` if true. |
 | `flow[].goto` | string | – | Target step of a decision's loop. |
-| `flow[].max_iterations` | integer | `3` | Maximum passes of a loop (decision or gate with `on_deny`, at most 20). |
-| `flow[].on_exhausted` | string | `fail` | Decision after `max_iterations`: `fail` ends the run, `continue` goes on without jumping. |
+| `flow[].max_iterations` | integer | `3` | Maximum passes of a loop (decision, gate with `on_deny` or checks with `on_fail`, at most 20). |
+| `flow[].on_exhausted` | string | `fail` | Decision or checks gate after `max_iterations`: `fail` ends the run, `continue` goes on without jumping. |
 | `flow[].on_deny.goto` | string | – | Gate: denying with a reason jumps back to this step instead of cancelling the run. |
+| `flow[].checks` | list of strings | all | `gate: checks`: only these checks from `project.yaml`. |
+| `flow[].on_fail.goto` | string | – | `gate: checks`: a failing check jumps back to this step (its role gets `checks.json` with the output, if it lists it under `inputs`) instead of failing the run. |
 | `flow[].show` | list of strings | – | Gate: artifacts of earlier steps that the approval card shows inline (Markdown rendered safely, JSON indented), at most 5. |
 | `flow[].parallel` | list of steps | – | 2–8 role steps (same fields as `flow[]`) that run at the same time; at most one with write permission. |
 | `flow[].unattended` | bool | `false` | On `pull_request`: allowed without a preceding gate. Changes to `.github/workflows/`, `.github/actions/` or `.ade/` still wait for an approval. |

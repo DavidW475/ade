@@ -194,6 +194,19 @@ stateDiagram-v2
   the remainder as session budget and pauses with a budget approval when it is exceeded (as in
   M8). `max_duration` limits the roles' working time (waiting at gates does not count); after
   that the run fails.
+- **Checks** (`gate: checks`): the daemon runs the commands under `checks` in `project.yaml`
+  (e.g. `make test`, `make lint`) one after another in the workspace – in the agent container for
+  sandbox workspaces, with the same egress rules – each with its timeout. No LLM decides: exit
+  code 0 is passed. The result `checks.json` (per check: command, exit code, duration, the end of
+  the output) is shown on the run page and at later gates and can be an input of roles. If a check
+  fails, `on_fail: { goto: implement }` jumps back (the implementer gets `checks.json` in its
+  prompt); without `on_fail` the run fails. `max_iterations` and `on_exhausted` work as for
+  decisions. `action: pull_request` refuses to run if the latest checks failed or the workspace
+  changed after they passed, and the PR description gets a table of the checks. Checks cost no
+  tokens; they count towards `max_duration`. A daemon restart during the checks runs them again.
+  Without `checks` in `project.yaml` the step is skipped, so the templates work everywhere.
+  `checks_required: true` makes the step mandatory for every factory with a pull request;
+  triggered runs need it as soon as the project defines checks.
 - **Risk:** before every gate and whenever a condition reads `risk.level` or `risk.score`, the
   daemon assesses the workspace's changes deterministically (no LLM) and stores the result as
   the artifact `risk.json`; the gate card shows the level with its reasons. Rules: size (one point

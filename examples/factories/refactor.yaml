@@ -20,7 +20,7 @@ roles:
     model: sonnet
     permissions: write
     prompt: prompts/refactor-implementer.md
-    inputs: [plan.md, progress.json, test.json]
+    inputs: [plan.md, progress.json, test.json, checks.json]
     outputs: [{ name: progress.json, schema: schemas/progress.json }]
 
   tester:
@@ -45,6 +45,10 @@ flow:
     when: "implement.remaining > 0 || test.failed > 0"
     goto: implement
     max_iterations: 10
+  - step: quality
+    gate: checks           # ADE runs checks from .ade/project.yaml (skipped without checks)
+    on_fail: { goto: implement }
+    max_iterations: 3
   - step: final
     gate: human
     show: [plan.md]

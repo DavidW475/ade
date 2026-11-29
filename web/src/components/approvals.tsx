@@ -62,6 +62,15 @@ function GateFacts({ gate, workspaceId }: { gate: GateApprovalDetail; workspaceI
   return (
     <div className="gatefacts">
       {gate.risk && <RiskBadge risk={gate.risk} />}
+      {gate.checks && (
+        <span title={gate.checks.failed?.length ? `failed: ${gate.checks.failed.join(", ")}` : undefined}>
+          checks{" "}
+          <Badge tone={gate.checks.passed && !gate.checks.stale ? "ok" : gate.checks.passed ? "warn" : "bad"}>
+            {gate.checks.passed ? `${gate.checks.total} passed` : `${gate.checks.failed?.length ?? 0} of ${gate.checks.total} failed`}
+            {gate.checks.stale ? " · changed since" : ""}
+          </Badge>
+        </span>
+      )}
       {gate.verdict && (
         <span title={`${gate.verdict.artifact} (step ${gate.verdict.step})`}>
           review <Badge tone={verdictTone}>{gate.verdict.value}</Badge>

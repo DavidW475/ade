@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"log/slog"
 	"os"
@@ -313,43 +314,16 @@ const envSetup = "ADE_SETUP"
 
 func (m *Manager) runSetup(ctx context.Context, w *store.Workspace, cmds []string) (string, error) {
 	var out tailBuffer
-	sb := m.Sandbox()
 	for i, c := range cmds {
 		_, _ = fmt.Fprintf(&out, "$ %s\n", c)
-		cctx, cancel := context.WithTimeout(ctx, SetupTimeout)
-		var cmd *exec.Cmd
-		stop := func() bool { return false }
-		if w.Sandbox {
-			marker := envSetup + "=" + w.ID
-			// In the container: setup commands come from the repository and are considered untrusted.
-			cmd = sb.Command(cctx, w.ID, sandbox.Exec{
-				Argv: []string{"sh", "-c", c},
-				Env:  []string{"ADE_WORKSPACE_ID=" + w.ID, "ADE_WORKSPACE_PATH=" + sandbox.Workdir, "CI=1", marker},
-			})
-			stop = context.AfterFunc(cctx, func() {
-				_ = sb.Signal(context.Background(), w.ID, marker, syscall.SIGKILL)
-			})
-		} else {
-			cmd = exec.CommandContext(cctx, "sh", "-c", c)
-			cmd.Dir = w.Path
-			cmd.Env = append(os.Environ(), "ADE_WORKSPACE_ID="+w.ID, "ADE_WORKSPACE_PATH="+w.Path, "CI=1")
-		}
-		cmd.Stdout, cmd.Stderr = &out, &out
-		// Own process group: on abort, child processes are ended as well.
-		cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
-		cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
-		cmd.WaitDelay = 5 * time.Second
-		err := cmd.Run()
-		stop()
-		timedOut := errors.Is(cctx.Err(), context.DeadlineExceeded)
-		cancel()
+		code, timedOut, err := m.runCommand(ctx, w, c, SetupTimeout, &out)
 		switch {
 		case ctx.Err() != nil:
 			return out.String(), fmt.Errorf("setup aborted at command %d (%s)", i+1, c)
 		case timedOut:
 			return out.String(), fmt.Errorf("setup command %d (%s) aborted after %s", i+1, c, SetupTimeout)
 		case err != nil:
-			if ee, ok := errors.AsType[*exec.ExitError](err); ok && ee.ExitCode() == 127 {
+			if code == 127 {
 				hint := "program not found"
 				if w.Sandbox {
 					hint += " – is the tool missing in the sandbox image? (image in .ade/sandbox.yaml)"
@@ -360,6 +334,93 @@ func (m *Manager) runSetup(ctx context.Context, w *store.Workspace, cmds []strin
 		}
 	}
 	return out.String(), nil
+}
+
+// runCommand runs a shell command from the repository in the workspace: in the agent container
+// for sandbox workspaces (the command is untrusted), otherwise locally. code is the exit code
+// (-1 without one).
+func (m *Manager) runCommand(ctx context.Context, w *store.Workspace, c string, timeout time.Duration, out io.Writer) (code int, timedOut bool, err error) {
+	cctx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	var cmd *exec.Cmd
+	stop := func() bool { return false }
+	if w.Sandbox {
+		sb := m.Sandbox()
+		marker := envSetup + "=" + w.ID
+		cmd = sb.Command(cctx, w.ID, sandbox.Exec{
+			Argv: []string{"sh", "-c", c},
+			Env:  []string{"ADE_WORKSPACE_ID=" + w.ID, "ADE_WORKSPACE_PATH=" + sandbox.Workdir, "CI=1", marker},
+		})
+		stop = context.AfterFunc(cctx, func() {
+			_ = sb.Signal(context.Background(), w.ID, marker, syscall.SIGKILL)
+		})
+	} else {
+		cmd = exec.CommandContext(cctx, "sh", "-c", c)
+		cmd.Dir = w.Path
+		cmd.Env = append(os.Environ(), "ADE_WORKSPACE_ID="+w.ID, "ADE_WORKSPACE_PATH="+w.Path, "CI=1")
+	}
+	cmd.Stdout, cmd.Stderr = out, out
+	// Own process group: on abort, child processes are ended as well.
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
+	cmd.WaitDelay = 5 * time.Second
+	err = cmd.Run()
+	stop()
+	timedOut = errors.Is(cctx.Err(), context.DeadlineExceeded)
+	code = -1
+	if cmd.ProcessState != nil {
+		code = cmd.ProcessState.ExitCode()
+	}
+	return code, timedOut, err
+}
+
+// CheckResult is the result of one check command.
+type CheckResult struct {
+	Name       string `json:"name"`
+	Command    string `json:"command"`
+	Passed     bool   `json:"passed"`
+	ExitCode   int    `json:"exit_code"`
+	TimedOut   bool   `json:"timed_out,omitempty"`
+	DurationMS int64  `json:"duration_ms"`
+	// Output is the end of stdout and stderr (at most MaxCheckOutput).
+	Output string `json:"output"`
+}
+
+// MaxCheckOutput limits the output of a check kept in the result.
+const MaxCheckOutput = 32 << 10
+
+// RunCheck runs a check command (checks in project.yaml) in the workspace. A failing command
+// is a result, not an error; the error is for an unusable workspace or an aborted context.
+func (m *Manager) RunCheck(ctx context.Context, id, name, command string, timeout time.Duration) (*CheckResult, error) {
+	w, err := m.store.GetWorkspace(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	if !hasWorktree(w) {
+		return nil, apperr.Conflict("workspace %s has no working tree (status %s)", id, w.Status)
+	}
+	out := &tailBuffer{max: MaxCheckOutput}
+	start := time.Now()
+	code, timedOut, err := m.runCommand(ctx, w, command, timeout, out)
+	if ctx.Err() != nil {
+		return nil, ctx.Err()
+	}
+	res := &CheckResult{Name: name, Command: command, ExitCode: code, TimedOut: timedOut,
+		DurationMS: time.Since(start).Milliseconds(), Passed: err == nil && !timedOut && code == 0}
+	text := out.String()
+	switch {
+	case timedOut:
+		text += fmt.Sprintf("\nADE: aborted after %s (timeout)", timeout)
+	case err != nil && code == 127:
+		text += "\nADE: program not found"
+		if w.Sandbox {
+			text += " – is the tool missing in the sandbox image? (image in .ade/sandbox.yaml)"
+		}
+	case err != nil && code < 0:
+		text += "\nADE: " + err.Error()
+	}
+	res.Output = text
+	return res, nil
 }
 
 // Get returns a workspace.
@@ -656,13 +717,19 @@ type tailBuffer struct {
 	mu  sync.Mutex
 	buf []byte
 	cut bool
+	// max is the kept size (0: MaxSetupLog).
+	max int
 }
 
 func (t *tailBuffer) Write(p []byte) (int, error) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	t.buf = append(t.buf, p...)
-	if over := len(t.buf) - MaxSetupLog; over > 0 {
+	limit := t.max
+	if limit == 0 {
+		limit = MaxSetupLog
+	}
+	if over := len(t.buf) - limit; over > 0 {
 		t.buf = append(t.buf[:0], t.buf[over:]...)
 		t.cut = true
 	}

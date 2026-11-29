@@ -540,3 +540,20 @@ ones as *superseded by ADR-xxx* instead of deleting them.
   and depends on the project maintaining its path classes. Gaming it needs a change of
   `.ade/project.yaml`, which is itself `critical`.
 
+## ADR-031: Project checks as a deterministic gate, run by the daemon
+
+- **Context:** in a factory run only LLM roles reported whether tests passed (`test.json`). A
+  tester can report "0 failed" without running everything, and a PR could be red in CI (#130).
+  Auto-merge (M14) needs a result nobody can talk into passing.
+- **Decision:** `checks` in `project.yaml` (from the main repository) name the quality commands;
+  `gate: checks` runs them in the workspace exactly like `setup` commands (container for sandbox
+  workspaces, since the commands come from the repository). Passed means exit code 0. The step
+  kind is `checks`, not `gate`, so it never counts as the human review that `pull_request` needs.
+  The result stores a fingerprint of the workspace's changes; `pull_request` refuses when the
+  checks failed or the changes differ from what was checked. The checks run in a goroutine of the
+  runner; after a restart they run again.
+- **Consequences:** checks need the tools in the sandbox image (`images/ade-dev` for this
+  repository). Projects without `checks` skip the step, so templates can contain it. The
+  fingerprint covers paths, status and patches; binary content changes without a size change are
+  not detected.
+
