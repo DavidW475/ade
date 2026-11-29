@@ -6,6 +6,8 @@ section of each version as release notes.
 
 ## [Unreleased]
 
+## [0.6.0] – 2026-11-29
+
 ### Added
 
 - **Single sign-on with OIDC** (#165, ADR-044): with `auth.oidc` in `config.yaml` (Entra ID,
@@ -336,7 +338,8 @@ First usable version: let agents work locally under WSL2, review their result an
 - Workspaces can also be created when `workspaces_dir` is on a different file system than the
   repository (#39).
 
-[Unreleased]: https://github.com/DavidW475/ade/compare/v0.5.0...HEAD
+[Unreleased]: https://github.com/DavidW475/ade/compare/v0.6.0...HEAD
+[0.6.0]: https://github.com/DavidW475/ade/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/DavidW475/ade/compare/v0.4.1...v0.5.0
 [0.4.1]: https://github.com/DavidW475/ade/compare/v0.4.0...v0.4.1
 [0.4.0]: https://github.com/DavidW475/ade/compare/v0.3.0...v0.4.0
