@@ -62,7 +62,7 @@ func (h *Hub) Call(ctx context.Context, nodeID, method string, params, result an
 		call.TimeoutMS = max(time.Until(dl).Milliseconds(), 1)
 	}
 	if err := nc.send(ctx, Message{Type: "call", Call: call}); err != nil {
-		return fmt.Errorf("%w: %v", ErrNodeOffline, err)
+		return fmt.Errorf("%w: %w", ErrNodeOffline, err)
 	}
 	select {
 	case r := <-ch:
@@ -121,7 +121,7 @@ func (h *Hub) OpenStream(ctx context.Context, nodeID, kind string, params any) (
 		h.mu.Unlock()
 	}()
 	if err := nc.send(ctx, Message{Type: "stream", Stream: &StreamReq{ID: sid, Kind: kind, Params: raw}}); err != nil {
-		return nil, fmt.Errorf("%w: %v", ErrNodeOffline, err)
+		return nil, fmt.Errorf("%w: %w", ErrNodeOffline, err)
 	}
 	t := time.NewTimer(streamTimeout)
 	defer t.Stop()
