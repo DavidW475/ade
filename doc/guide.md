@@ -193,7 +193,7 @@ Then decide:
 | Action | What happens |
 |---|---|
 | **Merge** | Merge commit into the base branch of your repository. With conflicts nothing changes. |
-| **Create PR** | Push of `ade/<id>` to `origin` with your git credentials and `gh pr create`. Later pushes update the PR. |
+| **Create PR** | Push of `ade/<id>` to `origin` with your git credentials, then the pull request at the provider (GitHub: `gh pr create`, Azure DevOps: REST API). Later pushes update the PR. |
 | **Feedback** | A new session in the same workspace implements your comment; its result is another commit on the branch. |
 | **Discard** | Stops the sessions and removes workspace, branch `ade/<id>`, container and data. A pushed branch and its PR stay. |
 
@@ -202,6 +202,35 @@ publishing is always a step of the daemon that you trigger.
 
 A workspace can hold several sessions one after another (one agent at a time) plus terminals.
 **Terminal** opens a shell in the workspace (in the container for sandbox workspaces).
+
+### GitHub and Azure DevOps
+
+ADE recognizes the provider from the `origin` remote of the project repository:
+
+- **GitHub** (`github.com` and every other host): ADE uses the GitHub CLI with your login
+  (`gh auth login`), also for GitHub Enterprise.
+- **Azure DevOps** (`dev.azure.com`, `*.visualstudio.com`): ADE uses the REST API with a personal
+  access token. Create one under *User settings → Personal access tokens* with the scopes
+  **Code (read & write)** and **Work items (read & write)**, store it in a file only you can read
+  and reference it in `config.yaml`:
+
+  ```sh
+  install -m 600 /dev/null ~/.config/ade/azure.pat && $EDITOR ~/.config/ade/azure.pat
+  ```
+
+  ```yaml
+  scm:
+    azure:
+      token: file:~/.config/ade/azure.pat
+  ```
+
+  The push itself uses your git credentials as for GitHub (e.g. the Git Credential Manager).
+  The token stays in the daemon and never reaches a workspace or container. Azure DevOps limits
+  PR descriptions to 4000 characters; ADE shortens longer ones. An issue that the run closes is
+  linked to the PR as a work item (`Fixes #<id>`).
+
+For an own host (GitHub Enterprise with a custom domain, Azure DevOps Server) set the provider in
+`.ade/project.yaml`: `scm: { provider: azure, host: tfs.example.com }`.
 
 ## 4. Sandbox and network
 

@@ -58,7 +58,7 @@ func Run(ctx context.Context, cfg *config.Config, version string, log *slog.Logg
 	defer func() { _ = st.Close() }()
 
 	projects := project.NewService(st)
-	scms := scm.New(scm.Options{})
+	scms := scm.New(scm.Options{AzureToken: cfg.AzureToken})
 	workspaces := workspace.NewManager(st, projects, cfg.WorkspacesDir, log)
 	workspaces.SetSCM(scms)
 	if err := workspaces.Recover(ctx); err != nil {

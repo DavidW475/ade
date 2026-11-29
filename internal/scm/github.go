@@ -30,9 +30,10 @@ type gitHub struct {
 
 func (g *gitHub) Kind() Kind { return GitHub }
 
-func (g *gitHub) ClosesLine(number int) string { return fmt.Sprintf("Closes #%d", number) }
-
 func (g *gitHub) CreatePR(ctx context.Context, r Repo, spec PRSpec) (PR, error) {
+	if spec.Closes > 0 {
+		spec.Body = fmt.Sprintf("Closes #%d\n\n%s", spec.Closes, spec.Body)
+	}
 	args := []string{"pr", "create", "--head", spec.Head, "--base", spec.Base, "--title", spec.Title, "--body-file", "-"}
 	if spec.Draft {
 		args = append(args, "--draft")

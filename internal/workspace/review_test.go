@@ -2,7 +2,11 @@ package workspace
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"io"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"slices"
@@ -12,6 +16,7 @@ import (
 
 	"github.com/DavidW475/ade/internal/apperr"
 	"github.com/DavidW475/ade/internal/git"
+	"github.com/DavidW475/ade/internal/scm"
 	"github.com/DavidW475/ade/internal/store"
 )
 
@@ -406,5 +411,55 @@ func TestSensitive(t *testing.T) {
 	want := []string{".ade", ".ade/project.yaml", ".github/actions/a/action.yml", ".github/workflows/ci.yml"}
 	if !slices.Equal(got, want) {
 		t.Fatalf("Sensitive = %v, want %v", got, want)
+	}
+}
+
+// azureRewrite sends every request to the test server.
+type azureRewrite struct{ target string }
+
+func (r azureRewrite) RoundTrip(req *http.Request) (*http.Response, error) {
+	req = req.Clone(req.Context())
+	req.URL.Scheme, req.URL.Host = "http", r.target
+	return http.DefaultTransport.RoundTrip(req)
+}
+
+func TestPullRequestAzureDevOps(t *testing.T) {
+	e := setup(t, "")
+	ctx := context.Background()
+	remote := filepath.Join(t.TempDir(), "remote.git")
+	gitRun(t, e.repo, "init", "-q", "--bare", remote)
+	// The PR goes to Azure DevOps (fetch URL), the push to the local bare repository.
+	gitRun(t, e.repo, "remote", "add", "origin", "https://dev.azure.com/org/proj/_git/repo")
+	gitRun(t, e.repo, "config", "remote.origin.pushurl", remote)
+
+	var got map[string]any
+	var path string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		path = r.Method + " " + r.URL.Path
+		_ = json.NewDecoder(r.Body).Decode(&got)
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, `{"pullRequestId":9,"status":"active","repository":{"webUrl":"https://dev.azure.com/org/proj/_git/repo"}}`)
+	}))
+	defer srv.Close()
+	e.m.SetSCM(scm.New(scm.Options{
+		AzureToken: func() (string, error) { return "pat", nil },
+		HTTPClient: &http.Client{Transport: azureRewrite{strings.TrimPrefix(srv.URL, "http://")}},
+	}))
+
+	w := e.create()
+	writeFile(t, filepath.Join(w.Path, "new.txt"), "new\n")
+	ws, err := e.m.PullRequest(ctx, w.ID, PRRequest{Title: "New file", Body: "Description", Closes: 3})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ws.PRURL != "https://dev.azure.com/org/proj/_git/repo/pullrequest/9" {
+		t.Errorf("PRURL = %q", ws.PRURL)
+	}
+	if path != "POST /org/proj/_apis/git/repositories/repo/pullrequests" || got["title"] != "New file" ||
+		got["description"] != "Fixes #3\n\nDescription" || got["sourceRefName"] != "refs/heads/"+w.Branch {
+		t.Errorf("request %s %v", path, got)
+	}
+	if head := gitRun(t, remote, "rev-parse", w.Branch); head != ws.HeadCommit {
+		t.Errorf("pushed branch = %s, want %s", head, ws.HeadCommit)
 	}
 }

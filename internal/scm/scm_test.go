@@ -91,8 +91,8 @@ func TestResolve(t *testing.T) {
 		t.Fatalf("GitHub: %v %+v %v", p, repo, err)
 	}
 	runGit(t, dir, "remote", "set-url", "origin", "https://dev.azure.com/org/proj/_git/repo")
-	if _, _, err = r.Resolve(ctx, dir, "origin", nil); !errors.Is(err, apperr.ErrInvalid) || !strings.Contains(err.Error(), "Azure DevOps") {
-		t.Fatalf("Azure DevOps: %v", err)
+	if p, _, err = r.Resolve(ctx, dir, "origin", nil); err != nil || p.Kind() != Azure {
+		t.Fatalf("Azure DevOps: %v %v", p, err)
 	}
 	if p, _, err = r.Resolve(ctx, dir, "origin", &Override{Provider: GitHub}); err != nil || p.Kind() != GitHub {
 		t.Fatalf("override: %v %v", p, err)
@@ -131,8 +131,11 @@ func TestGitHubCreatePR(t *testing.T) {
 	if b := read(t, dir+"/stdin"); b != "B" {
 		t.Errorf("body %q", b)
 	}
-	if l := p.ClosesLine(5); l != "Closes #5" {
-		t.Errorf("ClosesLine = %q", l)
+	if _, err := p.CreatePR(ctx, Repo{Dir: t.TempDir()}, PRSpec{Head: "ade/x", Base: "main", Title: "T", Body: "B", Closes: 5}); err != nil {
+		t.Fatal(err)
+	}
+	if b := read(t, dir+"/stdin"); b != "Closes #5\n\nB" {
+		t.Errorf("body with closes %q", b)
 	}
 }
 
