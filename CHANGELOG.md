@@ -6,6 +6,8 @@ section of each version as release notes.
 
 ## [Unreleased]
 
+## [0.2.0] – 2026-11-29
+
 ### Fixed
 
 - **Egress proxy cut off streamed answers** (#156): if a provider started its answer before the proxy had
@@ -271,5 +273,6 @@ First usable version: let agents work locally under WSL2, review their result an
 - Workspaces can also be created when `workspaces_dir` is on a different file system than the
   repository (#39).
 
-[Unreleased]: https://github.com/DavidW475/ade/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/DavidW475/ade/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/DavidW475/ade/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/DavidW475/ade/releases/tag/v0.1.0
