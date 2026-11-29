@@ -49,10 +49,79 @@ type Config struct {
 	MCP map[string]MCPServer `yaml:"mcp"`
 	// SCM configures access to SCM providers that need credentials of their own (M13).
 	SCM SCM `yaml:"scm"`
+	// Remote makes the dashboard reachable from other machines over HTTPS (M15, ADR-034).
+	Remote *Remote `yaml:"remote"`
 	// AutoMerge false switches off auto-merge for all projects, whatever their policy says
 	// (default: allowed, M14).
 	AutoMerge *bool `yaml:"auto_merge"`
 }
+
+// Remote is a second listener with TLS for access from other machines. The local listener
+// (listen, loopback, plain HTTP) stays for the CLI, the hooks and the local browser.
+type Remote struct {
+	// Listen is the address of the TLS listener, e.g. 0.0.0.0:7443.
+	Listen string `yaml:"listen"`
+	// PublicURL is the https URL under which other machines reach ADE; its host is the only
+	// accepted Host (plus ws-<id>.<host> for IDEs).
+	PublicURL string `yaml:"public_url"`
+	TLS       TLS    `yaml:"tls"`
+}
+
+// TLS names the certificate of the remote listener.
+type TLS struct {
+	CertFile string `yaml:"cert_file"`
+	KeyFile  string `yaml:"key_file"`
+	// SelfSigned: ADE creates a CA and a certificate for the host and *.host in data_dir/tls.
+	SelfSigned bool `yaml:"self_signed"`
+}
+
+// PublicHost returns host and port of the public URL (port 443 if none).
+func (r *Remote) PublicHost() (host, port string) {
+	u, err := url.Parse(r.PublicURL)
+	if err != nil {
+		return "", ""
+	}
+	host, port = u.Hostname(), u.Port()
+	if port == "" {
+		port = "443"
+	}
+	return strings.ToLower(host), port
+}
+
+func (r *Remote) validate() error {
+	host, port, err := net.SplitHostPort(r.Listen)
+	if err != nil || port == "" || port == "0" {
+		return fmt.Errorf("remote.listen %q: host:port with a fixed port required", r.Listen)
+	}
+	_ = host
+	u, err := url.Parse(r.PublicURL)
+	if err != nil || u.Scheme != "https" || u.Hostname() == "" || u.User != nil || (u.Path != "" && u.Path != "/") || u.RawQuery != "" {
+		return fmt.Errorf("remote.public_url %q: https URL without path, e.g. https://ade.example.lan:7443", r.PublicURL)
+	}
+	h := strings.ToLower(u.Hostname())
+	if h == "localhost" || strings.HasSuffix(h, ".localhost") || net.ParseIP(h) != nil {
+		return fmt.Errorf("remote.public_url: %q must be a DNS name (IDEs need ws-<id>.<host>), not localhost or an IP address", h)
+	}
+	switch {
+	case r.TLS.SelfSigned && (r.TLS.CertFile != "" || r.TLS.KeyFile != ""):
+		return errors.New("remote.tls: either self_signed or cert_file and key_file")
+	case !r.TLS.SelfSigned && (r.TLS.CertFile == "" || r.TLS.KeyFile == ""):
+		return errors.New("remote.tls: cert_file and key_file (or self_signed: true) required – the remote listener only speaks HTTPS")
+	}
+	return nil
+}
+
+// Files returns the certificate and key paths with "~/" expanded.
+func (t TLS) Files() (cert, key string, err error) {
+	if cert, err = expandHome(t.CertFile); err != nil {
+		return "", "", err
+	}
+	key, err = expandHome(t.KeyFile)
+	return cert, key, err
+}
+
+// TLSDir is the directory of the self-signed certificates.
+func (c *Config) TLSDir() string { return filepath.Join(c.DataDir, "tls") }
 
 // AutoMergeAllowed reports whether projects may merge automatically.
 func (c *Config) AutoMergeAllowed() bool { return c.AutoMerge == nil || *c.AutoMerge }
@@ -412,6 +481,14 @@ func (c *Config) validate() error {
 		}
 		if err := mcpheader.Validate(m.Headers); err != nil {
 			return fmt.Errorf("mcp.%s.headers: %w", name, err)
+		}
+	}
+	if c.Remote != nil {
+		if err := c.Remote.validate(); err != nil {
+			return err
+		}
+		if c.Remote.Listen == c.Listen {
+			return errors.New("remote.listen must differ from listen")
 		}
 	}
 	if t := c.SCM.Azure.Token; t != "" && !strings.HasPrefix(t, "env:") && !strings.HasPrefix(t, "file:") {

@@ -106,6 +106,19 @@ func (c *Client) LoginURL(ctx context.Context) (string, error) {
 	return c.cfg.BaseURL() + tr.LoginPath, nil
 }
 
+// RemoteLoginURL is LoginURL for the remote listener (remote.public_url): a one-time link to
+// open on another machine.
+func (c *Client) RemoteLoginURL(ctx context.Context) (string, error) {
+	if c.cfg.Remote == nil {
+		return "", errors.New("no remote listener configured (remote in config.yaml)")
+	}
+	local, err := c.LoginURL(ctx)
+	if err != nil {
+		return "", err
+	}
+	return strings.TrimSuffix(c.cfg.Remote.PublicURL, "/") + strings.TrimPrefix(local, c.cfg.BaseURL()), nil
+}
+
 // APIError is an error response of the API.
 type APIError struct {
 	Status int

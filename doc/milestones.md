@@ -282,9 +282,9 @@ GitHub.
 - Traceability in the dashboard, global pause (#138)
 
 **Done when:**
-- [ ] A low-risk run with green checks and an approving review is merged without interaction and
+- [x] A low-risk run with green checks and an approving review is merged without interaction and
   the history shows "approved by policy" with reasons
-- [ ] Changes to `.ade/`, CI files or critical paths are never merged automatically
+- [x] Changes to `.ade/`, CI files or critical paths are never merged automatically
 
 ---
 

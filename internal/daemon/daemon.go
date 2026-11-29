@@ -3,6 +3,7 @@ package daemon
 
 import (
 	"context"
+	"crypto/tls"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -35,6 +36,7 @@ import (
 	"github.com/DavidW475/ade/internal/sandbox"
 	"github.com/DavidW475/ade/internal/scm"
 	"github.com/DavidW475/ade/internal/store"
+	"github.com/DavidW475/ade/internal/tlscert"
 	"github.com/DavidW475/ade/internal/trigger"
 	"github.com/DavidW475/ade/internal/workspace"
 )
@@ -201,50 +203,113 @@ func Run(ctx context.Context, cfg *config.Config, version string, log *slog.Logg
 	}
 	defer func() { _ = os.Remove(cfg.SecretPath()) }()
 
+	var remote *api.Remote
+	if cfg.Remote != nil {
+		host, port := cfg.Remote.PublicHost()
+		remote = &api.Remote{Host: host, Port: port, URL: strings.TrimSuffix(cfg.Remote.PublicURL, "/") + "/"}
+	}
+	handler := api.New(api.Options{
+		Version:    version,
+		Port:       cfg.Port(),
+		Store:      st,
+		Auth:       api.NewAuth(secret),
+		Logger:     log,
+		Projects:   projects,
+		Workspaces: workspaces,
+		Agents:     agents,
+		IDE:        ides,
+		Sandbox:    sb,
+		Egress:     st,
+		Approvals:  approvals,
+		Usage:      st,
+		Runs:       runs,
+		Triggers:   triggers,
+		AutoMerge:  autoMergeSettings{cfg: cfg, st: st},
+		Remote:     remote,
+		// Like the manager: without configuration claude applies.
+		DefaultAdapter: defaultAdapter(cfg),
+	})
 	srv := &http.Server{
-		Handler: api.New(api.Options{
-			Version:    version,
-			Port:       cfg.Port(),
-			Store:      st,
-			Auth:       api.NewAuth(secret),
-			Logger:     log,
-			Projects:   projects,
-			Workspaces: workspaces,
-			Agents:     agents,
-			IDE:        ides,
-			Sandbox:    sb,
-			Egress:     st,
-			Approvals:  approvals,
-			Usage:      st,
-			Runs:       runs,
-			Triggers:   triggers,
-			AutoMerge:  autoMergeSettings{cfg: cfg, st: st},
-			// Like the manager: without configuration claude applies.
-			DefaultAdapter: defaultAdapter(cfg),
-		}),
+		Handler:           handler,
 		ReadHeaderTimeout: 10 * time.Second,
 		ErrorLog:          slog.NewLogLogger(log.Handler(), slog.LevelWarn),
 	}
 
-	errc := make(chan error, 1)
+	errc := make(chan error, 2)
 	go func() { errc <- srv.Serve(ln) }()
+	servers := []*http.Server{srv}
+	if cfg.Remote != nil {
+		rsrv, rln, err := remoteServer(cfg, handler.RemoteHandler(), log)
+		if err != nil {
+			_ = srv.Close()
+			return err
+		}
+		servers = append(servers, rsrv)
+		go func() { errc <- rsrv.ServeTLS(rln, "", "") }()
+		log.Info("remote listener running", "listen", cfg.Remote.Listen, "url", cfg.Remote.PublicURL)
+	}
 	log.Info("ADE daemon running", "listen", cfg.Listen, "url", cfg.BaseURL(), "version", version)
 
 	select {
 	case err := <-errc:
+		for _, s := range servers {
+			_ = s.Close()
+		}
 		return err
 	case <-ctx.Done():
 	}
 	log.Info("ADE daemon stopping")
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	if err := srv.Shutdown(shutdownCtx); err != nil {
-		return err
+	var firstErr error
+	for _, s := range servers {
+		if err := s.Shutdown(shutdownCtx); err != nil && firstErr == nil {
+			firstErr = err
+		}
 	}
-	if err := <-errc; err != nil && !errors.Is(err, http.ErrServerClosed) {
-		return err
+	for range servers {
+		if err := <-errc; err != nil && !errors.Is(err, http.ErrServerClosed) && firstErr == nil {
+			firstErr = err
+		}
 	}
-	return nil
+	return firstErr
+}
+
+// remoteServer creates the TLS listener for other machines (remote in config.yaml, ADR-034).
+func remoteServer(cfg *config.Config, h http.Handler, log *slog.Logger) (*http.Server, net.Listener, error) {
+	var cert tls.Certificate
+	var err error
+	if cfg.Remote.TLS.SelfSigned {
+		host, _ := cfg.Remote.PublicHost()
+		cert, err = tlscert.Ensure(cfg.TLSDir(), host, time.Now())
+		if err == nil {
+			log.Info("self-signed certificate", "ca", filepath.Join(cfg.TLSDir(), tlscert.CAFile))
+		}
+	} else {
+		var certFile, keyFile string
+		if certFile, keyFile, err = cfg.Remote.TLS.Files(); err == nil {
+			cert, err = tls.LoadX509KeyPair(certFile, keyFile)
+		}
+	}
+	if err != nil {
+		return nil, nil, fmt.Errorf("remote.tls: %w", err)
+	}
+	ln, err := net.Listen("tcp", cfg.Remote.Listen)
+	if err != nil {
+		return nil, nil, fmt.Errorf("listen on %s: %w", cfg.Remote.Listen, err)
+	}
+	return &http.Server{
+		Handler: h,
+		TLSConfig: &tls.Config{
+			MinVersion:   tls.VersionTLS12,
+			Certificates: []tls.Certificate{cert},
+		},
+		// HTTP/1.1 only: WebSocket upgrades (terminal, IDE) and the gateway stay as on the local
+		// listener.
+		TLSNextProto:      map[string]func(*http.Server, *tls.Conn, http.Handler){},
+		ReadHeaderTimeout: 10 * time.Second,
+		ErrorLog:          slog.NewLogLogger(log.Handler(), slog.LevelWarn),
+	}, ln, nil
 }
 
 // writeSecret writes the secret atomically and readable only by the user.

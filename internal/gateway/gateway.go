@@ -35,20 +35,38 @@ const tokenCookie = "vscode-tkn" //nolint:gosec // G101: cookie name, not a secr
 // AcquireTimeout limits waiting for a starting IDE.
 const AcquireTimeout = 60 * time.Second
 
-var hostRE = regexp.MustCompile(`^ws-([a-z0-9]{1,32})\.localhost$`)
+var idRE = regexp.MustCompile(`^[a-z0-9]{1,32}$`)
 
-// WorkspaceFromHost returns the workspace ID from a host name ws-<id>.localhost
-// (without port).
-func WorkspaceFromHost(host string) (string, bool) {
-	m := hostRE.FindStringSubmatch(strings.ToLower(strings.TrimSuffix(host, ".")))
-	if m == nil {
+// WorkspaceFromHost returns the workspace ID from a host name (without port): ws-<id>.localhost
+// for the local listener (public empty), ws-<id>.<public> for the remote listener (ADR-034).
+func WorkspaceFromHost(host, public string) (string, bool) {
+	base := "localhost"
+	if public != "" {
+		base = strings.ToLower(public)
+	}
+	h := strings.ToLower(strings.TrimSuffix(host, "."))
+	rest, ok := strings.CutSuffix(h, "."+base)
+	if !ok {
 		return "", false
 	}
-	return m[1], true
+	id, ok := strings.CutPrefix(rest, "ws-")
+	if !ok || !idRE.MatchString(id) {
+		return "", false
+	}
+	return id, true
 }
 
-// Host returns the host name (with port) of a workspace's IDE.
-func Host(workspace, port string) string { return "ws-" + workspace + ".localhost:" + port }
+// Host returns the host name (with port) of a workspace's IDE (public empty: localhost).
+func Host(workspace, public, port string) string {
+	base := "localhost"
+	if public != "" {
+		base = public
+	}
+	if public != "" && port == "443" {
+		return "ws-" + workspace + "." + base
+	}
+	return "ws-" + workspace + "." + base + ":" + port
+}
 
 // Auth checks IDE tickets and sessions.
 type Auth interface {
@@ -67,7 +85,11 @@ type Options struct {
 	IDEs IDEs
 	// DashboardURL is the address of the dashboard (for links on error pages).
 	DashboardURL string
-	Logger       *slog.Logger
+	// PublicHost is the host of the remote listener (ADR-034); requests over TLS address
+	// ws-<id>.<PublicHost>, PublicURL is its dashboard.
+	PublicHost string
+	PublicURL  string
+	Logger     *slog.Logger
 }
 
 // Gateway is the HTTP handler for IDE subdomains. The API server in front of it does the host
@@ -86,7 +108,15 @@ func New(opts Options) *Gateway {
 
 func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	host, _, _ := strings.Cut(r.Host, ":")
-	ws, ok := WorkspaceFromHost(host)
+	public := ""
+	if r.TLS != nil {
+		public = g.opts.PublicHost
+		if public == "" {
+			http.Error(w, "unknown IDE address", http.StatusNotFound)
+			return
+		}
+	}
+	ws, ok := WorkspaceFromHost(host, public)
 	if !ok {
 		http.Error(w, "unknown IDE address", http.StatusNotFound)
 		return
@@ -97,7 +127,7 @@ func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	c, err := r.Cookie(Cookie)
 	if err != nil || !g.opts.Auth.ValidIDESession(c.Value, ws) {
-		g.page(w, http.StatusUnauthorized, "Not logged in",
+		g.page(w, r, http.StatusUnauthorized, "Not logged in",
 			"The IDE is only reachable through the ADE dashboard. Please choose “Open IDE” there.")
 		return
 	}
@@ -114,7 +144,7 @@ func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			code, msg = http.StatusGatewayTimeout, "The IDE is still starting. Please reload the page."
 		}
 		g.opts.Logger.Warn("IDE not reachable", "workspace", ws, "err", err)
-		g.page(w, code, "IDE not available", msg)
+		g.page(w, r, code, "IDE not available", msg)
 		return
 	}
 	defer up.Release()
@@ -160,33 +190,39 @@ func (g *Gateway) login(w http.ResponseWriter, r *http.Request, ws string) {
 	id, ok := g.opts.Auth.RedeemIDE(r.URL.Query().Get("ticket"), ws)
 	if !ok {
 		g.opts.Logger.Warn("IDE login with an invalid ticket", "workspace", ws, "remote", r.RemoteAddr)
-		g.page(w, http.StatusUnauthorized, "Login link invalid",
+		g.page(w, r, http.StatusUnauthorized, "Login link invalid",
 			"The link has expired or was already used. Please choose “Open IDE” in the dashboard again.")
 		return
 	}
-	// Host-only cookie (without domain): only applies to ws-<id>.localhost. SameSite=Lax instead
-	// of Strict, because the way from the dashboard to here is a cross-site navigation
-	// (localhost and ws-<id>.localhost are different sites). No Secure flag: http://localhost.
+	// Host-only cookie (without domain): only applies to this ws-<id> subdomain. SameSite=Lax
+	// instead of Strict, because the way from the dashboard to here is a cross-site navigation
+	// (localhost and ws-<id>.localhost are different sites). Secure over TLS (remote listener);
+	// locally http://localhost.
 	http.SetCookie(w, &http.Cookie{ //nolint:gosec // G124, see above
 		Name:     Cookie,
 		Value:    id,
 		Path:     "/",
 		HttpOnly: true,
+		Secure:   r.TLS != nil,
 		SameSite: http.SameSiteLaxMode,
 	})
 	w.Header().Set("Cache-Control", "no-store")
 	http.Redirect(w, r, "/", http.StatusSeeOther)
 }
 
-func (g *Gateway) page(w http.ResponseWriter, code int, title, msg string) {
+func (g *Gateway) page(w http.ResponseWriter, r *http.Request, code int, title, msg string) {
 	h := w.Header()
 	h.Set("Content-Type", "text/html; charset=utf-8")
 	h.Set("Cache-Control", "no-store")
 	h.Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'")
 	w.WriteHeader(code)
 	link := ""
-	if g.opts.DashboardURL != "" {
-		link = fmt.Sprintf(`<p><a href="%s">To the dashboard</a></p>`, html.EscapeString(g.opts.DashboardURL))
+	dash := g.opts.DashboardURL
+	if r.TLS != nil {
+		dash = g.opts.PublicURL
+	}
+	if dash != "" {
+		link = fmt.Sprintf(`<p><a href="%s">To the dashboard</a></p>`, html.EscapeString(dash))
 	}
 	_, _ = fmt.Fprintf(w, `<!doctype html><html lang="en"><meta charset="utf-8"><title>ADE – %s</title>
 <style>body{font:16px system-ui,sans-serif;max-width:40rem;margin:4rem auto;padding:0 1rem;color:#222}</style>

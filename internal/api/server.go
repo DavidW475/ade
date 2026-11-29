@@ -58,6 +58,16 @@ type Options struct {
 	Triggers *trigger.Service
 	// AutoMerge controls auto-merge daemon-wide (optional; without it /api/auto-merge is missing).
 	AutoMerge AutoMergeSettings
+	// Remote is the remote listener (optional, ADR-034); RemoteHandler serves it.
+	Remote *Remote
+}
+
+// Remote describes the remote listener: the public host and port of remote.public_url.
+type Remote struct {
+	Host string
+	Port string
+	// URL is the dashboard's public URL (https://host[:port]/).
+	URL string
 }
 
 // UsageStore is the part of the database for costs.
@@ -78,6 +88,9 @@ type EgressStore interface {
 type Server struct {
 	opts    Options
 	handler http.Handler
+	// remote is the handler of the remote listener (nil without Remote).
+	remote http.Handler
+	logins *loginLimiter
 }
 
 // New builds the handler with all routes and protection layers.
@@ -85,7 +98,7 @@ func New(opts Options) *Server {
 	if opts.Logger == nil {
 		opts.Logger = slog.Default()
 	}
-	s := &Server{opts: opts}
+	s := &Server{opts: opts, logins: newLoginLimiter()}
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /api/health", s.handleHealth)
@@ -115,24 +128,49 @@ func New(opts Options) *Server {
 		http.Error(w, "browser IDE is not enabled", http.StatusNotFound)
 	})
 	if opts.IDE != nil {
-		ides = gateway.New(gateway.Options{
+		g := gateway.Options{
 			Auth:         opts.Auth,
 			IDEs:         opts.IDE,
 			DashboardURL: "http://localhost:" + opts.Port + "/",
 			Logger:       opts.Logger,
-		})
+		}
+		if opts.Remote != nil {
+			g.PublicHost, g.PublicURL = opts.Remote.Host, opts.Remote.URL
+		}
+		ides = gateway.New(g)
 	}
 	// IDE subdomains go to the gateway – without the dashboard CSP, which would break VS Code.
 	byHost := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		host, _ := splitHost(r.Host)
-		if dashboardHost(host) {
+		if siteOf(r).dashboardHost(host) {
 			dashboard.ServeHTTP(w, r)
 			return
 		}
 		ides.ServeHTTP(w, r)
 	})
-	s.handler = hostGuard(opts.Port, originGuard(opts.Port, byHost))
+	local := site{port: opts.Port, scheme: "http"}
+	s.handler = hostGuard(local, originGuard(local, byHost))
+	if opts.Remote != nil {
+		remote := site{port: opts.Remote.Port, scheme: "https", public: strings.ToLower(opts.Remote.Host)}
+		s.remote = hostGuard(remote, originGuard(remote, byHost))
+	}
 	return s
+}
+
+// RemoteHandler is the handler of the remote listener (nil without Options.Remote). It must
+// only be served over TLS.
+func (s *Server) RemoteHandler() http.Handler {
+	if s.remote == nil {
+		return nil
+	}
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.TLS == nil {
+			http.Error(w, "HTTPS only", http.StatusForbidden)
+			return
+		}
+		s.opts.Logger.Debug("request", "method", r.Method, "host", r.Host, "path", r.URL.Path, "remote", r.RemoteAddr, "listener", "remote")
+		s.remote.ServeHTTP(w, r)
+	})
 }
 
 func noStoreAPI(next http.Handler) http.Handler {
@@ -189,25 +227,32 @@ func (s *Server) handleNewTicket(w http.ResponseWriter, _ *http.Request) {
 
 func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 	host, _ := splitHost(r.Host)
-	if !dashboardHost(host) {
+	if !siteOf(r).dashboardHost(host) {
 		http.Error(w, "login only through the dashboard", http.StatusForbidden)
+		return
+	}
+	ip := clientIP(r)
+	if !s.logins.allow(ip) {
+		http.Error(w, "too many failed logins – try again in a minute", http.StatusTooManyRequests)
 		return
 	}
 	id, ok := s.opts.Auth.Redeem(r.URL.Query().Get("ticket"))
 	if !ok {
+		s.logins.fail(ip)
 		s.opts.Logger.Warn("login with an invalid or expired ticket", "remote", r.RemoteAddr)
 		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 		w.WriteHeader(http.StatusUnauthorized)
 		_, _ = w.Write([]byte("Login link invalid or expired.\nPlease run `ade start` again.\n"))
 		return
 	}
-	// No Secure flag: the dashboard runs on http://localhost.
+	// Secure over TLS (remote listener); locally the dashboard runs on http://localhost.
 	http.SetCookie(w, &http.Cookie{ //nolint:gosec // G124, siehe oben
 		Name:     SessionCookie,
 		Value:    id,
 		Path:     "/",
 		MaxAge:   int(SessionTTL / time.Second),
 		HttpOnly: true,
+		Secure:   r.TLS != nil,
 		SameSite: http.SameSiteStrictMode,
 	})
 	s.opts.Logger.Info("browser logged in", "remote", r.RemoteAddr)
@@ -239,15 +284,22 @@ func (s *Server) handleLogout(w http.ResponseWriter, r *http.Request) {
 		Path:     "/",
 		MaxAge:   -1,
 		HttpOnly: true,
+		Secure:   r.TLS != nil,
 		SameSite: http.SameSiteStrictMode,
 	})
 	w.WriteHeader(http.StatusNoContent)
 }
 
+// secretOK reports whether the request carries the daemon secret. The secret only counts on
+// the local listener: the remote listener never accepts it (ADR-034).
+func (s *Server) secretOK(r *http.Request) bool {
+	return !siteOf(r).remote() && s.opts.Auth.CheckSecret(bearer(r))
+}
+
 // requireSecret only lets requests with the daemon secret through (CLI).
 func (s *Server) requireSecret(h http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		if !s.opts.Auth.CheckSecret(bearer(r)) {
+		if !s.secretOK(r) {
 			writeError(w, http.StatusUnauthorized, "daemon secret missing or wrong")
 			return
 		}
@@ -262,7 +314,7 @@ func (s *Server) requireAuth(h http.HandlerFunc) http.HandlerFunc {
 			h(w, r)
 			return
 		}
-		if s.opts.Auth.CheckSecret(bearer(r)) {
+		if s.secretOK(r) {
 			h(w, r)
 			return
 		}
