@@ -605,3 +605,20 @@ ones as *superseded by ADR-xxx* instead of deleting them.
   unchanged over loopback. Remote access needs a DNS name with a wildcard (IDE subdomains). As
   long as there are no user accounts (#140), a remote login has full access.
 
+## ADR-035: User accounts with passkeys, the machine's owner without an account
+
+- **Context:** with the remote listener (ADR-034) several people reach ADE; until then whoever had
+  a login link was the owner (#140).
+- **Decision:** `internal/account` stores users (role admin, member or viewer), invitations, passkeys
+  and browser sessions in SQLite; tokens are 256-bit random values of which only the SHA-256 is
+  stored. Login is **passkeys only** (WebAuthn via `go-webauthn`, discoverable credentials, user
+  verification required, attestation not checked) – no passwords. Passkeys are bound to the RP ID
+  of the remote listener's host, so the passkey routes only exist there. New users get a
+  single-use invitation link (7 days) from an admin or `ade user add`. Every authenticated request
+  carries a principal: a user, or – locally with the daemon secret or an `ade start` ticket – the
+  machine's owner, who counts as admin. On the remote listener ticket logins only work until the
+  first user exists. OIDC follows separately.
+- **Consequences:** a user who loses all passkeys needs a new invitation from an admin (or the owner
+  via the CLI). IDE sessions opened from an account session don't end with its logout (they expire on
+  their own). Permissions per project follow in #141.
+

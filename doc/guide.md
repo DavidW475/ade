@@ -99,8 +99,27 @@ remote:
 - Log in on the other machine with a one-time link: run `ade start --remote` on the ADE machine and
   open the printed link there (valid once, for 2 minutes).
 - The remote listener only speaks HTTPS, accepts only the public host, never the daemon secret,
-  and limits failed logins. Until user accounts exist (M15), everybody with a login link has full
-  access – only use it in a network you trust.
+  and limits failed logins.
+
+### User accounts
+
+With the remote listener, several people can use ADE with their own accounts. They sign in with
+a **passkey** (Windows Hello, Touch ID, a phone or a security key – no passwords):
+
+```sh
+ade user add --admin alice      # prints a one-time link to register alice's passkey
+ade user add bob                # member; --viewer for read-only
+ade user invite alice           # new link, e.g. for another device
+ade user disable bob            # ends all of bob's sessions
+ade user list
+```
+
+Open the link on the user's device (valid once, for 7 days) and create the passkey; the browser is
+then signed in. As soon as the first user exists, the remote listener only accepts passkey logins
+(`ade start --remote` links stop working); locally `ade start` keeps signing you in as the owner of
+the machine. Admins manage users on the **Users** page; everyone sees their passkeys and sessions on
+the **Account** page (top right) and can sign out everywhere. Sessions last 30 days. Roles and
+project permissions follow in M15 (#141); OIDC login in #165.
 
 ### Updating
 

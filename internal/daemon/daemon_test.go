@@ -217,6 +217,13 @@ func TestRunRemoteListener(t *testing.T) {
 	if r := get("/api/session", func(r *http.Request) { r.Header.Set("Authorization", "Bearer "+strings.TrimSpace(string(secret))) }); r.StatusCode != http.StatusUnauthorized {
 		t.Fatalf("secret over the remote listener: %d", r.StatusCode)
 	}
+	// User accounts are wired up with the remote listener.
+	var session struct {
+		Accounts bool `json:"accounts"`
+	}
+	if err := c.Do(ctx, http.MethodGet, "/api/session", nil, &session); err != nil || !session.Accounts {
+		t.Fatalf("accounts not enabled: %+v %v", session, err)
+	}
 	link, err := c.RemoteLoginURL(ctx)
 	if err != nil || !strings.HasPrefix(link, "https://ade.example.lan:"+port+"/auth/login?ticket=") {
 		t.Fatalf("remote link %q %v", link, err)

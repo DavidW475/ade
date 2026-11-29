@@ -19,6 +19,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/DavidW475/ade/internal/account"
 	"github.com/DavidW475/ade/internal/agent"
 	"github.com/DavidW475/ade/internal/agent/adapter"
 	"github.com/DavidW475/ade/internal/agent/adapter/claude"
@@ -204,9 +205,19 @@ func Run(ctx context.Context, cfg *config.Config, version string, log *slog.Logg
 	defer func() { _ = os.Remove(cfg.SecretPath()) }()
 
 	var remote *api.Remote
+	var accounts *account.Service
 	if cfg.Remote != nil {
 		host, port := cfg.Remote.PublicHost()
 		remote = &api.Remote{Host: host, Port: port, URL: strings.TrimSuffix(cfg.Remote.PublicURL, "/") + "/"}
+		origin := "https://" + host
+		if port != "443" {
+			origin += ":" + port
+		}
+		if accounts, err = account.New(account.Options{Store: st, RPID: host, Origin: origin, Logger: log}); err != nil {
+			_ = ln.Close()
+			return err
+		}
+		go cleanupAccounts(ctx, accounts, log)
 	}
 	handler := api.New(api.Options{
 		Version:    version,
@@ -226,6 +237,8 @@ func Run(ctx context.Context, cfg *config.Config, version string, log *slog.Logg
 		Triggers:   triggers,
 		AutoMerge:  autoMergeSettings{cfg: cfg, st: st},
 		Remote:     remote,
+		Accounts:   accounts,
+		Users:      st,
 		// Like the manager: without configuration claude applies.
 		DefaultAdapter: defaultAdapter(cfg),
 	})
@@ -273,6 +286,22 @@ func Run(ctx context.Context, cfg *config.Config, version string, log *slog.Logg
 		}
 	}
 	return firstErr
+}
+
+// cleanupAccounts removes expired sessions and invitations every hour.
+func cleanupAccounts(ctx context.Context, a *account.Service, log *slog.Logger) {
+	t := time.NewTicker(time.Hour)
+	defer t.Stop()
+	for {
+		if err := a.Cleanup(ctx); err != nil && ctx.Err() == nil {
+			log.Warn("clean up user sessions", "err", err)
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+		}
+	}
 }
 
 // remoteServer creates the TLS listener for other machines (remote in config.yaml, ADR-034).
