@@ -622,3 +622,19 @@ ones as *superseded by ADR-xxx* instead of deleting them.
   via the CLI). IDE sessions opened from an account session don't end with its logout (they expire on
   their own). Permissions per project follow in #141.
 
+## ADR-036: Permissions per project from one route table
+
+- **Context:** with user accounts (ADR-035) every user could see and control everything (#141).
+- **Decision:** project memberships (`project_members`: maintainer, developer, viewer) and a global
+  cap (users with the role viewer only read). Every route behind `requireAuth` has an entry in one
+  table with the needed permission (`login` < `read` < `work` < `maintain`; `admin` for daemon-wide
+  actions) and a scope function that finds the project from the path. `requireAuth` looks the
+  entry up by the mux pattern before calling the handler; a missing entry is a 500 and a failing
+  test, so a new route can't be forgotten. Creating an agent or run checks the project from the
+  body in the handler; deciding a gate needs `maintain`, other approvals `work`. Lists are
+  filtered, projects a user can't see answer 404. The owner and admins have every permission.
+  Workspaces, sessions and runs record `created_by`, approvals `decided_by` (`user:<name>`).
+- **Consequences:** one place to review permissions. Lists with a limit are filtered after the
+  query, so a user can see fewer entries than the limit. A four-eyes rule for gates is not part of
+  this decision yet.
+

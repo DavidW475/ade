@@ -1,6 +1,7 @@
 package api
 
 import (
+	"errors"
 	"net/http"
 	"time"
 
@@ -56,6 +57,24 @@ func (s *Server) handleUsage(w http.ResponseWriter, r *http.Request) {
 	}
 	if projectID == "" {
 		resp.Projects, err = s.opts.Usage.UsageByProject(ctx, month)
+		if a := accessFor(r); err == nil && !a.all {
+			// Only the principal's projects, and totals over them.
+			resp.Total, resp.Month = store.UsageTotal{}, store.UsageTotal{}
+			for id := range resp.Projects {
+				if !a.canSee(id) {
+					delete(resp.Projects, id)
+					continue
+				}
+				t, terr := s.opts.Usage.UsageTotal(ctx, store.UsageFilter{ProjectID: id})
+				m, merr := s.opts.Usage.UsageTotal(ctx, store.UsageFilter{ProjectID: id, Since: month})
+				if terr != nil || merr != nil {
+					s.writeAppError(w, errors.Join(terr, merr))
+					return
+				}
+				resp.Total.Add(t)
+				resp.Month.Add(m)
+			}
+		}
 	} else {
 		resp.Workspaces, err = s.opts.Usage.UsageByWorkspace(ctx, projectID)
 	}

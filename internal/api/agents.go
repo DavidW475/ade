@@ -80,11 +80,22 @@ func (s *Server) handleStartAgent(w http.ResponseWriter, r *http.Request) {
 		s.writeAppError(w, err)
 		return
 	}
+	if !accessFor(r).all {
+		pid, err := s.projectOfWorkspace(r.Context(), req.WorkspaceID)
+		if err != nil {
+			s.writeAppError(w, err)
+			return
+		}
+		if !s.requireProject(w, r, permWork, pid) {
+			return
+		}
+	}
 	sess, err := s.opts.Agents.Start(r.Context(), req)
 	if err != nil {
 		s.writeAppError(w, err)
 		return
 	}
+	s.createdBy(r, "sessions", sess.ID)
 	v, err := s.opts.Agents.Get(r.Context(), sess.ID)
 	if err != nil {
 		s.writeAppError(w, err)
@@ -113,7 +124,7 @@ func (s *Server) handleListSessions(w http.ResponseWriter, r *http.Request) {
 		s.writeAppError(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, ss)
+	writeJSON(w, http.StatusOK, visible(r, ss, func(v *agent.View) string { return v.ProjectID }))
 }
 
 func (s *Server) handleGetSession(w http.ResponseWriter, r *http.Request) {

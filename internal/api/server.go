@@ -65,6 +65,8 @@ type Options struct {
 	// ADR-035).
 	Accounts *account.Service
 	Users    UserStore
+	// Members are the project memberships (optional; without them only admins exist).
+	Members MemberStore
 }
 
 // Remote describes the remote listener: the public host and port of remote.public_url.
@@ -120,6 +122,7 @@ func New(opts Options) *Server {
 	s.routesRuns(mux)
 	s.routesAutoMerge(mux)
 	s.routesAccounts(mux)
+	s.routesMembers(mux)
 	s.routesTriggers(mux)
 	unknown := func(w http.ResponseWriter, _ *http.Request) {
 		writeError(w, http.StatusNotFound, "unknown API path")
@@ -322,7 +325,11 @@ func (s *Server) requireAuth(h http.HandlerFunc) http.HandlerFunc {
 			writeError(w, http.StatusUnauthorized, "not logged in – run `ade start`")
 			return
 		}
-		h(w, r.WithContext(withPrincipal(r.Context(), p)))
+		r = r.WithContext(withPrincipal(r.Context(), p))
+		if r, ok = s.authorize(w, r, p); !ok {
+			return
+		}
+		h(w, r)
 	}
 }
 

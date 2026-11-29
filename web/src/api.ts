@@ -46,6 +46,15 @@ export interface AutoMergeList {
   summary: { since: string; approved: number; merged: number; stopped: number; waiting: number; reverted: number; runs_done: number };
 }
 
+/** Membership of a user in a project (M15). */
+export interface Member {
+  project_id: string;
+  user_id: string;
+  user_name: string;
+  role: "maintainer" | "developer" | "viewer";
+  created_at: string;
+}
+
 /** Daemon-wide auto-merge switches: config.yaml (allowed) and the pause in the dashboard. */
 export interface AutoMergeState {
   allowed: boolean;
@@ -96,6 +105,8 @@ export interface Workspace {
   pr_mergeable?: "mergeable" | "conflicting" | "unknown";
   pr_checks?: "success" | "failure" | "pending" | "";
   pr_checked_at?: string;
+  /** User who created it (user accounts). */
+  created_by?: string;
   /** Agent, setup and IDE run in the workspace's Docker container. */
   sandbox: boolean;
   sandbox_image?: string;
@@ -859,6 +870,11 @@ export const api = {
     request<WorkspaceEgress>("GET", `/api/workspaces/${encodeURIComponent(id)}/egress${blockedOnly ? "?blocked=1" : ""}`),
   workspace: (id: string) => request<Workspace>("GET", `/api/workspaces/${encodeURIComponent(id)}`),
   deleteWorkspace: (id: string) => request<void>("DELETE", `/api/workspaces/${encodeURIComponent(id)}`),
+  members: (projectId: string) => request<Member[]>("GET", `/api/projects/${encodeURIComponent(projectId)}/members`),
+  setMember: (projectId: string, user: string, role: string) =>
+    request<Member[]>("PUT", `/api/projects/${encodeURIComponent(projectId)}/members/${encodeURIComponent(user)}`, { role }),
+  removeMember: (projectId: string, user: string) =>
+    request<void>("DELETE", `/api/projects/${encodeURIComponent(projectId)}/members/${encodeURIComponent(user)}`),
   autoMerge: () => request<AutoMergeState>("GET", "/api/auto-merge"),
   autoMerges: (days = 7, projectId?: string) =>
     request<AutoMergeList>("GET", `/api/auto-merges?days=${days}${projectId ? `&project_id=${encodeURIComponent(projectId)}` : ""}`),

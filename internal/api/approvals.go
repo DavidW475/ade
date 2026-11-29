@@ -37,7 +37,7 @@ func (s *Server) handleListApprovals(w http.ResponseWriter, r *http.Request) {
 		s.writeAppError(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, as)
+	writeJSON(w, http.StatusOK, visible(r, as, func(a *store.Approval) string { return a.ProjectID }))
 }
 
 func (s *Server) handleGetApproval(w http.ResponseWriter, r *http.Request) {
@@ -62,7 +62,13 @@ func (s *Server) handleDecideApproval(w http.ResponseWriter, r *http.Request) {
 		s.writeAppError(w, err)
 		return
 	}
-	a, err := s.opts.Approvals.Decide(r.Context(), r.PathValue("id"), req.Decision, req.Reason)
+	// Gates (factory approvals before deliveries) need maintain; tool, egress and budget
+	// approvals of agents work.
+	if cur, err := s.opts.Approvals.Get(r.Context(), r.PathValue("id")); err == nil && cur.Kind == store.ApprovalGate &&
+		!s.requireProject(w, r, permMaintain, cur.ProjectID) {
+		return
+	}
+	a, err := s.opts.Approvals.DecideBy(r.Context(), r.PathValue("id"), req.Decision, req.Reason, PrincipalOf(r).decider())
 	if err != nil {
 		s.writeAppError(w, err)
 		return

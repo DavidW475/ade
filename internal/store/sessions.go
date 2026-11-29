@@ -46,13 +46,15 @@ func SessionActive(status string) bool {
 
 // Session is a run of an agent (or terminal) in a workspace.
 type Session struct {
-	ID          string   `json:"id"`
-	WorkspaceID string   `json:"workspace_id"`
-	ProjectID   string   `json:"project_id"`
-	Adapter     string   `json:"adapter"`
-	Task        string   `json:"task,omitempty"`
-	Command     []string `json:"command,omitempty"`
-	Model       string   `json:"model,omitempty"`
+	ID          string `json:"id"`
+	WorkspaceID string `json:"workspace_id"`
+	ProjectID   string `json:"project_id"`
+	// CreatedBy is the user who started the session ('' = owner or daemon).
+	CreatedBy string   `json:"created_by,omitempty"`
+	Adapter   string   `json:"adapter"`
+	Task      string   `json:"task,omitempty"`
+	Command   []string `json:"command,omitempty"`
+	Model     string   `json:"model,omitempty"`
 	// ModelID is the resolved model ID if Model is an alias.
 	ModelID        string  `json:"model_id,omitempty"`
 	PermissionMode string  `json:"permission_mode,omitempty"`
@@ -87,7 +89,7 @@ type Session struct {
 const sessionCols = `s.id, s.workspace_id, w.project_id, s.adapter, s.task, s.command, s.model, s.permission_mode,
 	s.role, s.status, s.error, s.exit_code, s.resume_id, s.pid, s.cost_usd, s.created_at, s.updated_at, s.ended_at,
 	s.model_id, s.input_tokens, s.output_tokens, s.cache_read_tokens, s.cache_write_tokens, s.unpriced, s.metered,
-	s.budget_usd, s.monthly_allow_usd, s.read_only`
+	s.budget_usd, s.monthly_allow_usd, s.read_only, s.created_by`
 
 const sessionFrom = ` FROM sessions s JOIN workspaces w ON w.id = s.workspace_id`
 
@@ -99,7 +101,7 @@ func scanSession(row interface{ Scan(...any) error }) (*Session, error) {
 	if err := row.Scan(&s.ID, &s.WorkspaceID, &s.ProjectID, &s.Adapter, &s.Task, &command, &s.Model,
 		&s.PermissionMode, &s.Role, &s.Status, &s.Error, &exit, &s.ResumeID, &s.PID, &s.CostUSD,
 		&created, &updated, &ended, &s.ModelID, &s.InputTokens, &s.OutputTokens, &s.CacheReadTokens,
-		&s.CacheWriteTokens, &s.Unpriced, &s.Metered, &s.BudgetUSD, &s.MonthlyAllowUSD, &s.ReadOnly); err != nil {
+		&s.CacheWriteTokens, &s.Unpriced, &s.Metered, &s.BudgetUSD, &s.MonthlyAllowUSD, &s.ReadOnly, &s.CreatedBy); err != nil {
 		return nil, err
 	}
 	_ = json.Unmarshal([]byte(command), &s.Command)

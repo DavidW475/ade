@@ -118,8 +118,19 @@ Open the link on the user's device (valid once, for 7 days) and create the passk
 then signed in. As soon as the first user exists, the remote listener only accepts passkey logins
 (`ade start --remote` links stop working); locally `ade start` keeps signing you in as the owner of
 the machine. Admins manage users on the **Users** page; everyone sees their passkeys and sessions on
-the **Account** page (top right) and can sign out everywhere. Sessions last 30 days. Roles and
-project permissions follow in M15 (#141); OIDC login in #165.
+the **Account** page (top right) and can sign out everywhere. Sessions last 30 days.
+
+**Roles:** admins (and you as the machine's owner) see and do everything. Other users only see
+projects they are members of – add them on the project page under **Members** with a role:
+
+| Project role | May |
+|---|---|
+| viewer | see the project, workspaces, diffs, sessions, runs |
+| developer | additionally create workspaces, start agents and runs, use terminal and IDE, answer tool and network approvals |
+| maintainer | additionally merge, create PRs, discard workspaces, approve factory gates, pause triggers, manage members |
+
+A user with the global role `viewer` can only read, whatever their project role. Workspaces,
+sessions and runs show who started them; OIDC login in #165.
 
 ### Updating
 

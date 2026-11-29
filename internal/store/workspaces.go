@@ -47,6 +47,8 @@ type Workspace struct {
 	PRMergeable string     `json:"pr_mergeable,omitempty"`
 	PRChecks    string     `json:"pr_checks,omitempty"`
 	PRCheckedAt *time.Time `json:"pr_checked_at,omitempty"`
+	// CreatedBy is the user who created the workspace ('' = owner or daemon).
+	CreatedBy string `json:"created_by,omitempty"`
 
 	// Sandbox: agent, setup and IDE run in the workspace's Docker container (M5).
 	Sandbox bool `json:"sandbox"`
@@ -56,7 +58,7 @@ type Workspace struct {
 
 const workspaceCols = `id, project_id, path, branch, base_branch, base_commit, status, error, setup_log, created_at, updated_at,
 	head_commit, collected_at, merge_commit, merged_at, pr_url, sandbox, sandbox_image,
-	pr_state, pr_mergeable, pr_checks, pr_checked_at`
+	pr_state, pr_mergeable, pr_checks, pr_checked_at, created_by`
 
 func scanWorkspace(row interface{ Scan(...any) error }) (*Workspace, error) {
 	var w Workspace
@@ -65,7 +67,7 @@ func scanWorkspace(row interface{ Scan(...any) error }) (*Workspace, error) {
 	if err := row.Scan(&w.ID, &w.ProjectID, &w.Path, &w.Branch, &w.BaseBranch, &w.BaseCommit,
 		&w.Status, &w.Error, &w.SetupLog, &created, &updated,
 		&w.HeadCommit, &collected, &w.MergeCommit, &merged, &w.PRURL, &w.Sandbox, &w.SandboxImage,
-		&w.PRState, &w.PRMergeable, &w.PRChecks, &prChecked); err != nil {
+		&w.PRState, &w.PRMergeable, &w.PRChecks, &prChecked, &w.CreatedBy); err != nil {
 		return nil, err
 	}
 	w.CreatedAt, w.UpdatedAt = parseTime(created), parseTime(updated)

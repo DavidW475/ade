@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState, type FormEvent } from "react";
 import { Link, useNavigate, useParams } from "react-router";
-import { api, isBusy, type ProjectConfig, type Workspace } from "../api";
+import { api, fetchSession, isBusy, type ProjectConfig, type Workspace } from "../api";
 import { SessionTable, StartAgent } from "../components/agents";
 import { SandboxBadge, SandboxToggle } from "../components/sandbox";
 import { sandboxDefault, useSandboxInfo } from "../sandbox";
@@ -95,6 +95,7 @@ export function ProjectPage() {
       )}
 
       {p.config.auto_merge?.enabled && <AutoMergePanel policy={p.config.auto_merge} />}
+      <MembersPanel projectId={p.id} />
 
       <div className="sectionhead">
         <h2>Factory runs</h2>
@@ -172,6 +173,7 @@ function WorkspaceTable({ workspaces, projectId }: { workspaces: Workspace[]; pr
                 <Link to={`/workspaces/${w.id}`} className="mono">
                   {w.branch}
                 </Link>
+                {w.created_by && <span className="muted"> · {w.created_by}</span>}
               </td>
               <td>
                 <WorkspaceStatusBadge status={w.status} /> <SandboxBadge workspace={w} /> <PRStateBadge pr={w} />
@@ -319,6 +321,74 @@ function AutoMergePanel({ policy }: { policy: NonNullable<ProjectConfig["auto_me
         <code>.ade/</code> are never merged automatically. The pause applies to all projects.
       </p>
       {toggle.isError && <Notice tone="bad">{errorMessage(toggle.error)}</Notice>}
+    </section>
+  );
+}
+
+/** Members of the project (user accounts, M15): who may read, work or maintain. */
+function MembersPanel({ projectId }: { projectId: string }) {
+  const qc = useQueryClient();
+  const session = useQuery({ queryKey: ["session"], queryFn: fetchSession });
+  const members = useQuery({
+    queryKey: ["members", projectId],
+    queryFn: () => api.members(projectId),
+    enabled: !!session.data?.accounts,
+  });
+  const [user, setUser] = useState("");
+  const [role, setRole] = useState("developer");
+  const refresh = () => void qc.invalidateQueries({ queryKey: ["members", projectId] });
+  const set = useMutation({ mutationFn: (a: { user: string; role: string }) => api.setMember(projectId, a.user, a.role), onSuccess: refresh });
+  const remove = useMutation({ mutationFn: (u: string) => api.removeMember(projectId, u), onSuccess: refresh });
+  if (!session.data?.accounts) return null;
+  return (
+    <section className="panel">
+      <div className="sectionhead">
+        <h2>Members</h2>
+      </div>
+      <p className="hint">Maintainers deliver and approve gates, developers work in workspaces and runs, viewers only read. Admins see every project.</p>
+      {members.data && members.data.length > 0 && (
+        <div className="tablewrap">
+          <table>
+            <tbody>
+              {members.data.map((m) => (
+                <tr key={m.user_id}>
+                  <td>{m.user_name}</td>
+                  <td>
+                    <select value={m.role} onChange={(e) => set.mutate({ user: m.user_name, role: e.target.value })} aria-label={`Role of ${m.user_name}`}>
+                      <option value="maintainer">maintainer</option>
+                      <option value="developer">developer</option>
+                      <option value="viewer">viewer</option>
+                    </select>
+                  </td>
+                  <td>
+                    <button type="button" className="link" onClick={() => remove.mutate(m.user_name)}>
+                      remove
+                    </button>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+      <form
+        className="inline"
+        onSubmit={(e) => {
+          e.preventDefault();
+          set.mutate({ user, role }, { onSuccess: () => setUser("") });
+        }}
+      >
+        <input value={user} onChange={(e) => setUser(e.target.value)} placeholder="user name" required aria-label="User" />
+        <select value={role} onChange={(e) => setRole(e.target.value)} aria-label="Role">
+          <option value="maintainer">maintainer</option>
+          <option value="developer">developer</option>
+          <option value="viewer">viewer</option>
+        </select>
+        <button type="submit" disabled={!user || set.isPending}>
+          Add member
+        </button>
+      </form>
+      {(set.isError || remove.isError || members.isError) && <Notice tone="bad">{errorMessage(set.error ?? remove.error ?? members.error)}</Notice>}
     </section>
   );
 }

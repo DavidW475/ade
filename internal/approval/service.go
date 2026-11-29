@@ -207,6 +207,11 @@ func (s *Service) List(ctx context.Context, f store.ApprovalFilter) ([]*store.Ap
 // Decide decides a pending approval. For egress, allow_workspace and allow_project first
 // create the exception, so the policy applies before the request continues.
 func (s *Service) Decide(ctx context.Context, id, decision, reason string) (*store.Approval, error) {
+	return s.DecideBy(ctx, id, decision, reason, "")
+}
+
+// DecideBy is Decide with the decider (decided_by; ” = the machine's owner).
+func (s *Service) DecideBy(ctx context.Context, id, decision, reason, by string) (*store.Approval, error) {
 	a, err := s.opts.Store.GetApproval(ctx, id)
 	if err != nil {
 		return nil, err
@@ -255,7 +260,7 @@ func (s *Service) Decide(ctx context.Context, id, decision, reason string) (*sto
 	if decision == store.DecisionDeny {
 		status = store.ApprovalDenied
 	}
-	return s.finish(ctx, id, status, decision, reason)
+	return s.finishBy(ctx, id, status, decision, reason, by)
 }
 
 // GrantRule is the allowlist entry for a target: without a port for ports 80 and 443
@@ -286,6 +291,11 @@ func (s *Service) AddGrant(ctx context.Context, projectID, workspaceID, rule, ap
 		s.opts.OnGrant(context.WithoutCancel(ctx))
 	}
 	return g, nil
+}
+
+// Grant returns an egress exception.
+func (s *Service) Grant(ctx context.Context, id int64) (*store.EgressGrant, error) {
+	return s.opts.Store.GetEgressGrant(ctx, id)
 }
 
 // DeleteGrant removes an egress exception.

@@ -8,6 +8,7 @@ import (
 	"net/http"
 
 	"github.com/DavidW475/ade/internal/apperr"
+	"github.com/DavidW475/ade/internal/project"
 	"github.com/DavidW475/ade/internal/workspace"
 )
 
@@ -33,7 +34,7 @@ func (s *Server) handleListProjects(w http.ResponseWriter, r *http.Request) {
 		s.writeAppError(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, ps)
+	writeJSON(w, http.StatusOK, visible(r, ps, func(p *project.View) string { return p.ID }))
 }
 
 // AddProjectRequest is the body of POST /api/projects.
@@ -109,6 +110,10 @@ func (s *Server) handleCreateWorkspace(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		s.writeAppError(w, err)
 		return
+	}
+	s.createdBy(r, "workspaces", ws.ID)
+	if p := PrincipalOf(r); p.User != nil {
+		ws.CreatedBy = p.User.Name
 	}
 	writeJSON(w, http.StatusCreated, ws)
 }
