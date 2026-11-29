@@ -70,6 +70,8 @@ jobs:
     steps:
       - uses: actions/checkout@v5
       - run: shellcheck install.sh scripts/*.sh
+      - name: Tests of the release scripts
+        run: scripts/test-changelog-release.sh
       # A new version at the top of the CHANGELOG is released automatically after the merge
       # (auto-release.yml); check format and order here already.
       - name: CHANGELOG version

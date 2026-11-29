@@ -14,6 +14,9 @@ section of each version as release notes.
 
 ### Added
 
+- **Automatic releases** (#172, ADR-039): every merge to `main` with entries under `[Unreleased]`
+  publishes the next version (minor for new features, patch for fixes); `[skip release]` or the
+  `no-release` label skip it.
 - **Credentials per user and project** (M15, #142, ADR-038): users set their own provider keys
   (Anthropic API key or subscription token, OpenAI) on the Account page, maintainers a key for
   the project. Agents and factory runs use the starting user's key, else the project's, else the
