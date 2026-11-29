@@ -21,6 +21,11 @@ flowchart LR
     M9 --> R3{{v0.3 factories}}
     R3 --> M10[M10 Factory v2 & triggers]
     M10 --> M11[M11 Release 1.0]
+    M11 --> M12[M12 Integrations]
+    M12 --> M13[M13 SCM providers]
+    M13 --> M14[M14 Auto-merge by risk]
+    M13 --> M15[M15 Remote access & multi-user]
+    M15 --> M16[M16 Multi-host]
 ```
 
 ---
@@ -236,6 +241,87 @@ in the UI).
 
 ---
 
+## M12 – Integrations
+
+**Goal:** ADE works on hosted repositories and around the factory without manual steps.
+
+- MCP servers for agents, provider integrations
+- Projects from a GitHub repository instead of a local clone (#124)
+- Self-update from the dashboard (#125)
+
+**Done when:**
+- [ ] A project added as `github:owner/name` without a local checkout runs a factory up to a PR
+
+---
+
+## M13 – SCM providers
+
+**Goal:** pull requests, issues and merges through a provider interface; Azure DevOps next to
+GitHub.
+
+- `internal/scm` with GitHub (`gh`) and Azure DevOps (REST) providers (#132, #133)
+- Issue triggers through the provider, incl. Azure DevOps work items (#134)
+- Remote projects for every provider and plain git URLs (#135)
+
+**Done when:**
+- [ ] An Azure DevOps repository gets PRs from "Create PR" and from a factory run
+- [ ] A tagged Azure DevOps work item starts a run that ends in a linked PR
+- [ ] No `gh` call outside `internal/scm/github`
+
+**Not included:** GitLab and Bitbucket (possible as further providers).
+
+---
+
+## M14 – Auto-merge by risk
+
+**Goal:** low-risk results are merged without a human; the human approves the policy.
+
+- Deterministic risk assessment of a diff, `risk.json`, `risk.*` in conditions (#136)
+- `auto_merge` policy in `project.yaml`, approval by policy, merge through the provider (#137);
+  needs PR state tracking (#128) and `gate: checks` (#130)
+- Traceability in the dashboard, global pause (#138)
+
+**Done when:**
+- [ ] A low-risk run with green checks and an approving review is merged without interaction and
+  the history shows "approved by policy" with reasons
+- [ ] Changes to `.ade/`, CI files or critical paths are never merged automatically
+
+---
+
+## M15 – Remote access & multi-user
+
+**Goal:** ADE runs on a server and is used by a team.
+
+- Remote mode with TLS and host check for a public URL (#139)
+- User accounts with passkeys and OIDC (#140), roles and project membership (#141)
+- Per-user credentials and budgets (#142), API tokens and `ade login` (#143)
+- Audit log (#144), security review and threat model (#145)
+
+**Done when:**
+- [ ] Two users work on the same ADE over HTTPS, each only sees their projects, uses their own
+  credentials, and every decision records who made it
+- [ ] The CLI works from another machine after `ade login`
+
+**Not included:** passwords (passkeys and OIDC only).
+
+---
+
+## M16 – Multi-host
+
+**Goal:** one hub, several nodes (PCs/servers) that run workspaces, sandboxes and agents.
+
+- Design and ADR hub/node (#146); enrollment and mTLS connection (#147)
+- Workspaces, sessions and sandboxes on nodes (#148), IDE through the hub (#149)
+- Mirrors and delivery on nodes (#150), scheduling with placement and queue (#151)
+- Nodes page in the dashboard (#152)
+
+**Done when:**
+- [ ] A factory run started on the hub runs completely on a node (terminal, IDE, approvals) and
+  ends in a PR
+- [ ] Runs are spread over several nodes and wait when none fits
+
+---
+
 ## Later ideas (backlog)
 
 - TLS interception in the proxy for rules on path/method level
@@ -243,4 +329,3 @@ in the UI).
 - Shared memory / project knowledge across sessions
 - MCP hub: manage MCP servers centrally and allow them per role
 - Mobile view for approvals on the go
-- Multi-user operation / team server
