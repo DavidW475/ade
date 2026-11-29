@@ -156,33 +156,26 @@ func tempIndex(ctx context.Context, w Worktree) (string, func(), error) {
 		return "", nil, err
 	}
 	cleanup := func() { _ = os.Remove(tmp.Name()) }
-	if src, err := os.Open(gitIndex); err == nil {
-		info, statErr := src.Stat()
-		_, err = io.Copy(tmp, src)
-		_ = src.Close()
-		if err == nil {
-			err = statErr
-		}
-		if err == nil {
-			err = tmp.Close()
-		}
-		if err == nil {
-			err = os.Chtimes(tmp.Name(), info.ModTime(), info.ModTime())
-		}
-		if err != nil {
-			_ = tmp.Close()
-			cleanup()
-			return "", nil, err
-		}
-		return tmp.Name(), cleanup, nil
-	} else {
+	src, err := os.Open(gitIndex)
+	if err != nil {
 		// Without an index (fresh repository) git starts with an empty index; an empty file
 		// would be invalid.
 		_ = tmp.Close()
 		cleanup()
 		return tmp.Name(), cleanup, nil
 	}
-	if err := tmp.Close(); err != nil {
+	info, err := src.Stat()
+	if err == nil {
+		_, err = io.Copy(tmp, src)
+	}
+	_ = src.Close()
+	if cerr := tmp.Close(); err == nil {
+		err = cerr
+	}
+	if err == nil {
+		err = os.Chtimes(tmp.Name(), info.ModTime(), info.ModTime())
+	}
+	if err != nil {
 		cleanup()
 		return "", nil, err
 	}
