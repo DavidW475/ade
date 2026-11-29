@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/DavidW475/ade/internal/account"
 	"github.com/DavidW475/ade/internal/agent"
 	"github.com/DavidW475/ade/internal/approval"
 	"github.com/DavidW475/ade/internal/factory"
@@ -60,6 +61,10 @@ type Options struct {
 	AutoMerge AutoMergeSettings
 	// Remote is the remote listener (optional, ADR-034); RemoteHandler serves it.
 	Remote *Remote
+	// Accounts and Users enable user accounts with passkeys on the remote listener (optional,
+	// ADR-035).
+	Accounts *account.Service
+	Users    UserStore
 }
 
 // Remote describes the remote listener: the public host and port of remote.public_url.
@@ -103,7 +108,7 @@ func New(opts Options) *Server {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /api/health", s.handleHealth)
 	mux.HandleFunc("POST /api/auth/tickets", s.requireSecret(s.handleNewTicket))
-	mux.HandleFunc("GET /api/session", s.requireAuth(s.handleSession))
+	mux.HandleFunc("GET /api/session", s.handleSessionState)
 	mux.HandleFunc("POST /api/auth/logout", s.requireAuth(s.handleLogout))
 	s.routesProjects(mux)
 	s.routesAgents(mux)
@@ -114,6 +119,7 @@ func New(opts Options) *Server {
 	s.routesUsage(mux)
 	s.routesRuns(mux)
 	s.routesAutoMerge(mux)
+	s.routesAccounts(mux)
 	s.routesTriggers(mux)
 	unknown := func(w http.ResponseWriter, _ *http.Request) {
 		writeError(w, http.StatusNotFound, "unknown API path")
@@ -236,6 +242,10 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "too many failed logins – try again in a minute", http.StatusTooManyRequests)
 		return
 	}
+	if siteOf(r).remote() && s.accountsActive(r.Context()) {
+		http.Error(w, "Log in with your passkey on the start page – login links only work before the first user account exists.", http.StatusForbidden)
+		return
+	}
 	id, ok := s.opts.Auth.Redeem(r.URL.Query().Get("ticket"))
 	if !ok {
 		s.logins.fail(ip)
@@ -270,13 +280,10 @@ func safeNext(next string) string {
 	return next
 }
 
-func (s *Server) handleSession(w http.ResponseWriter, _ *http.Request) {
-	writeJSON(w, http.StatusOK, map[string]any{"authenticated": true})
-}
-
 func (s *Server) handleLogout(w http.ResponseWriter, r *http.Request) {
 	if c, err := r.Cookie(SessionCookie); err == nil {
 		s.opts.Auth.Logout(c.Value)
+		s.logoutAccount(r, c.Value)
 	}
 	http.SetCookie(w, &http.Cookie{ //nolint:gosec // G124: no Secure flag, http://localhost
 		Name:     SessionCookie,
@@ -310,15 +317,12 @@ func (s *Server) requireSecret(h http.HandlerFunc) http.HandlerFunc {
 // requireAuth lets requests with a valid browser session or the daemon secret through.
 func (s *Server) requireAuth(h http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		if c, err := r.Cookie(SessionCookie); err == nil && s.opts.Auth.ValidSession(c.Value) {
-			h(w, r)
+		p, ok := s.authenticate(r)
+		if !ok {
+			writeError(w, http.StatusUnauthorized, "not logged in – run `ade start`")
 			return
 		}
-		if s.secretOK(r) {
-			h(w, r)
-			return
-		}
-		writeError(w, http.StatusUnauthorized, "not logged in – run `ade start`")
+		h(w, r.WithContext(withPrincipal(r.Context(), p)))
 	}
 }
 

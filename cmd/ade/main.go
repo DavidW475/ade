@@ -35,6 +35,7 @@ Commands:
   restart            stop and start the daemon again, e.g. after changing config.yaml
   serve              run the daemon in the foreground
   project            manage projects (add, list, remove)
+  user               manage user accounts for the remote listener (add, list, invite, disable)
   run                start a run of a software factory (ade run feature --task "…")
   gc                 remove orphaned sandbox containers
   install-service    set up and start the daemon as a systemd user service
@@ -107,6 +108,8 @@ func run(args []string, stdout, stderr io.Writer) error {
 		return cmdServe(rest, stderr)
 	case "project":
 		return cmdProject(rest, stdout, stderr)
+	case "user":
+		return cmdUser(rest, stdout, stderr)
 	case "run":
 		return cmdRun(rest, stdout, stderr)
 	case "gc":

@@ -738,16 +738,110 @@ export async function fetchHealth(): Promise<Health> {
   return (await res.json()) as Health;
 }
 
+export interface User {
+  id: string;
+  name: string;
+  display_name?: string;
+  role: "admin" | "member" | "viewer";
+  created_at: string;
+  disabled_at?: string;
+}
+
+/** Login state: user is undefined for the machine's owner (local login without an account). */
+export interface SessionState {
+  authenticated: boolean;
+  user?: User;
+  /** Not logged in, and the remote listener expects a passkey login. */
+  loginWithPasskey?: boolean;
+  /** User accounts are possible (remote listener configured). */
+  accounts?: boolean;
+}
+
 /** Reports whether the browser has a valid ADE session. */
-export async function fetchAuthenticated(): Promise<boolean> {
+export async function fetchSession(): Promise<SessionState> {
   try {
-    await request("GET", "/api/session");
-    return true;
+    const s = await request<{ authenticated: boolean; user?: User; accounts?: boolean }>("GET", "/api/session");
+    return { authenticated: true, user: s.user, accounts: s.accounts };
   } catch (err) {
-    if (err instanceof ApiError && err.status === 401) return false;
+    if (err instanceof ApiError && err.status === 401) return { authenticated: false, loginWithPasskey: err.details.login_with_passkey === true };
     throw err;
   }
 }
+
+/** Reports whether the browser has a valid ADE session. */
+export async function fetchAuthenticated(): Promise<boolean> {
+  return (await fetchSession()).authenticated;
+}
+
+/** POST with a body that is already JSON (answers of the authenticator). */
+async function requestJSON<T>(path: string, json: string): Promise<T> {
+  const res = await fetch(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: json });
+  if (!res.ok) {
+    let message = `HTTP ${res.status}`;
+    try {
+      const data = (await res.json()) as { error?: string };
+      if (data.error) message = data.error;
+    } catch {
+      // Not JSON.
+    }
+    throw new ApiError(res.status, message);
+  }
+  return (await res.json()) as T;
+}
+
+export interface Ceremony<T> {
+  ceremony: string;
+  options: T;
+}
+
+export interface UserSession {
+  id: string;
+  created_at: string;
+  expires_at: string;
+  last_seen_at: string;
+  user_agent?: string;
+  ip?: string;
+}
+
+export interface Passkey {
+  id: string;
+  name?: string;
+  created_at: string;
+  last_used_at?: string;
+}
+
+export interface Me {
+  user: User | null;
+  admin: boolean;
+  sessions?: UserSession[];
+  passkeys?: Passkey[];
+  current?: string;
+  accounts: boolean;
+}
+
+export interface Invitation {
+  user: User;
+  token: string;
+  url: string;
+}
+
+export const accounts = {
+  loginBegin: () => request<Ceremony<unknown>>("POST", "/auth/passkey/login/begin"),
+  loginFinish: (ceremony: string, answer: string) => requestJSON<User>(`/auth/passkey/login/finish?ceremony=${encodeURIComponent(ceremony)}`, answer),
+  invitation: (token: string) => request<{ user: string; display_name?: string }>("GET", `/api/invitations/${encodeURIComponent(token)}`),
+  registerBegin: (token: string) => request<Ceremony<unknown>>("POST", "/auth/passkey/register/begin", { token }),
+  registerFinish: (ceremony: string, name: string, answer: string) =>
+    requestJSON<User>(`/auth/passkey/register/finish?ceremony=${encodeURIComponent(ceremony)}&name=${encodeURIComponent(name)}`, answer),
+  me: () => request<Me>("GET", "/api/me"),
+  endSession: (id?: string) => request<void>("DELETE", id ? `/api/me/sessions/${encodeURIComponent(id)}` : "/api/me/sessions"),
+  removePasskey: (id: string) => request<void>("DELETE", `/api/me/passkeys/${encodeURIComponent(id)}`),
+  inviteMe: () => request<Invitation>("POST", "/api/me/invitation"),
+  users: () => request<User[]>("GET", "/api/users"),
+  createUser: (name: string, role: string, display_name?: string) => request<Invitation>("POST", "/api/users", { name, role, display_name }),
+  updateUser: (id: string, u: { role?: string; disabled?: boolean }) => request<User>("PATCH", `/api/users/${encodeURIComponent(id)}`, u),
+  inviteUser: (id: string) => request<Invitation>("POST", `/api/users/${encodeURIComponent(id)}/invitation`),
+  logout: () => request<void>("POST", "/api/auth/logout"),
+};
 
 export const api = {
   projects: () => request<Project[]>("GET", "/api/projects"),

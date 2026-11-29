@@ -1,13 +1,14 @@
 import { useQuery } from "@tanstack/react-query";
 import { lazy, Suspense } from "react";
 import { Link, Route, Routes } from "react-router";
-import { fetchAuthenticated, fetchHealth } from "./api";
+import { accounts, fetchHealth, fetchSession } from "./api";
 import { Notice } from "./components/ui";
 import { errorMessage } from "./format";
 import { ApprovalsNavBadge } from "./components/approvals";
 import { AgentsPage } from "./pages/AgentsPage";
 import { ApprovalsPage } from "./pages/ApprovalsPage";
 import { AutoMergedPage } from "./pages/AutoMergedPage";
+import { AccountPage, InvitePage, PasskeyLogin, UsersPage } from "./pages/AccountPages";
 import { IdePage } from "./pages/IdePage";
 import { ProjectPage } from "./pages/ProjectPage";
 import { ProjectsPage } from "./pages/ProjectsPage";
@@ -20,7 +21,10 @@ const SessionPage = lazy(() => import("./pages/SessionPage").then((m) => ({ defa
 
 export function App() {
   const health = useQuery({ queryKey: ["health"], queryFn: fetchHealth, refetchInterval: 15_000 });
-  const auth = useQuery({ queryKey: ["session"], queryFn: fetchAuthenticated });
+  const session = useQuery({ queryKey: ["session"], queryFn: fetchSession });
+  const auth = { ...session, data: session.data?.authenticated };
+  const user = session.data?.user;
+  const invite = typeof window !== "undefined" && window.location.pathname.startsWith("/invite/");
 
   return (
     <div className="app">
@@ -34,12 +38,29 @@ export function App() {
           <Link to="/agents">Agents</Link>
           <Link to="/runs">Runs</Link>
           <Link to="/auto-merged">Auto-merged</Link>
+          {auth.data && session.data?.accounts && (!user || user.role === "admin") && <Link to="/users">Users</Link>}
           {auth.data && (
             <Link to="/approvals" className="navitem">
               Approvals <ApprovalsNavBadge />
             </Link>
           )}
         </nav>
+        {auth.data && (
+          <div className="whoami">
+            <Link to="/account">{user ? user.display_name || user.name : "owner"}</Link>
+            {user && (
+              <button
+                type="button"
+                className="link"
+                onClick={() => {
+                  void accounts.logout().then(() => window.location.assign("/"));
+                }}
+              >
+                sign out
+              </button>
+            )}
+          </div>
+        )}
         <div className="daemon" title={health.data ? `Schema ${health.data.schema}` : undefined}>
           {health.isError ? (
             <>
@@ -63,10 +84,18 @@ export function App() {
           <Notice tone="bad" title="Daemon not reachable">
             {errorMessage(auth.error)}
           </Notice>
+        ) : invite ? (
+          <Routes>
+            <Route path="/invite/:token" element={<InvitePage />} />
+          </Routes>
         ) : !auth.data ? (
-          <Notice tone="info" title="Not logged in">
-            To log in, run <code>ade start</code> in the terminal.
-          </Notice>
+          session.data?.loginWithPasskey ? (
+            <PasskeyLogin />
+          ) : (
+            <Notice tone="info" title="Not logged in">
+              To log in, run <code>ade start</code> in the terminal (on another machine: <code>ade start --remote</code>).
+            </Notice>
+          )
         ) : (
           <Routes>
             <Route path="/" element={<ProjectsPage />} />
@@ -77,6 +106,8 @@ export function App() {
             <Route path="/runs/:id" element={<RunPage />} />
             <Route path="/approvals" element={<ApprovalsPage />} />
             <Route path="/auto-merged" element={<AutoMergedPage />} />
+            <Route path="/account" element={<AccountPage />} />
+            <Route path="/users" element={<UsersPage />} />
             <Route path="/ide/:id" element={<IdePage />} />
             <Route
               path="/sessions/:id"
