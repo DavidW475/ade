@@ -3,6 +3,9 @@ package trigger
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"fmt"
+	"github.com/DavidW475/ade/internal/apperr"
 	"io"
 	"log/slog"
 	"net/http"
@@ -113,6 +116,10 @@ func (f *fakeRuns) Get(_ context.Context, id string) (*factory.View, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	v := &factory.View{Run: &store.Run{ID: id, Factory: "feature", Status: f.status[id]}}
+	var n int
+	if _, err := fmt.Sscanf(id, "run%d", &n); err == nil && n >= 1 && n <= len(f.reqs) {
+		v.Task, v.TriggerRef, v.Closes = f.reqs[n-1].Task, f.reqs[n-1].TriggerRef, f.reqs[n-1].Closes
+	}
 	if v.Status == store.RunDone {
 		v.PRURL = "https://github.com/o/r/pull/1"
 	}
@@ -502,5 +509,51 @@ func TestAzureWorkItemTrigger(t *testing.T) {
 	defer mu.Unlock()
 	if c := comments["/org/proj/_apis/wit/workItems/12/comments"]; strings.Count(c, "pull/1") != 1 {
 		t.Fatalf("end comment %q", c)
+	}
+}
+
+func TestRunAgainAndRetriedComment(t *testing.T) {
+	e := setup(t, issuesYAML)
+	e.gh.issues(t, issueJSON(7, "Login page", "alice"))
+	e.svc.Check(e.ctx)
+	if len(e.runs.reqs) != 1 {
+		t.Fatalf("runs %+v", e.runs.reqs)
+	}
+	// Still running: no second run.
+	if _, err := e.svc.RunAgain(e.ctx, e.p.ID, "features", 7, "bob"); !errors.Is(err, apperr.ErrConflict) {
+		t.Fatalf("run again while running: %v", err)
+	}
+	if _, err := e.svc.RunAgain(e.ctx, e.p.ID, "features", 8, "bob"); !errors.Is(err, apperr.ErrInvalid) {
+		t.Errorf("issue without a run: %v", err)
+	}
+	e.runs.set("run1", store.RunFailed)
+	e.svc.Check(e.ctx) // reports the failure once
+	v, err := e.svc.RunAgain(e.ctx, e.p.ID, "features", 7, "bob")
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := e.runs.reqs[1]
+	if v.ID != "run2" || r.Closes != 7 || r.CreatedBy != "bob" || !strings.Contains(r.Task, "Login page") || r.TriggerRef != "https://github.com/o/r/issues/7" || r.Trigger != "features" {
+		t.Fatalf("second run %+v", r)
+	}
+	trs, _ := e.st.ListTriggerRuns(e.ctx, store.TriggerRunFilter{ProjectID: e.p.ID})
+	if len(trs) != 1 || trs[0].RunID != "run2" || trs[0].Reported {
+		t.Fatalf("trigger runs %+v", trs)
+	}
+	if c := e.gh.read("comments.log"); !strings.Contains(c, "#7: ADE: run `run2` of factory `feature` started again (instead of run `run1`)") {
+		t.Errorf("comments %q", c)
+	}
+	// The new run's end is reported, and the poll doesn't start a third one.
+	e.runs.set("run2", store.RunDone)
+	e.now = e.now.Add(time.Hour)
+	e.svc.Check(e.ctx)
+	if len(e.runs.reqs) != 2 || strings.Count(e.gh.read("comments.log"), "pull/1") != 1 {
+		t.Fatalf("after the second run: %d runs, comments %q", len(e.runs.reqs), e.gh.read("comments.log"))
+	}
+
+	// A retried run comments on its issue.
+	e.svc.Retried(e.ctx, &store.Run{ID: "run2", ProjectID: e.p.ID, Factory: "feature", Trigger: "features", Closes: 7}, "review")
+	if c := e.gh.read("comments.log"); !strings.Contains(c, "#7: ADE: run `run2` (factory `feature`) continues from step `review`.") {
+		t.Errorf("retry comment missing: %q", c)
 	}
 }

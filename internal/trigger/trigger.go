@@ -165,6 +165,11 @@ func (s *Service) update(ctx context.Context, projectID, name string, u store.Tr
 
 // startRun starts a run for the trigger and records it under key.
 func (s *Service) startRun(ctx context.Context, p *project.View, t *project.Trigger, key string, req factory.StartRequest) (*factory.View, error) {
+	return s.startRunAs(ctx, p, t, key, req, false)
+}
+
+// startRunAs is startRun; replace records the run instead of an existing one for key.
+func (s *Service) startRunAs(ctx context.Context, p *project.View, t *project.Trigger, key string, req factory.StartRequest, replace bool) (*factory.View, error) {
 	sandboxed := t.SandboxOn()
 	req.ProjectID, req.Factory, req.Sandbox = p.ID, t.Factory, &sandboxed
 	req.Trigger, req.RequireBudget = t.Name, !t.AllowUnbudgeted
@@ -178,7 +183,12 @@ func (s *Service) startRun(ctx context.Context, p *project.View, t *project.Trig
 	if err != nil {
 		return nil, err
 	}
-	if err := s.opts.Store.AddTriggerRun(ctx, &store.TriggerRun{ProjectID: p.ID, Trigger: t.Name, Key: key, RunID: v.ID}); err != nil {
+	tr := &store.TriggerRun{ProjectID: p.ID, Trigger: t.Name, Key: key, RunID: v.ID}
+	record := s.opts.Store.AddTriggerRun
+	if replace {
+		record = s.opts.Store.ReplaceTriggerRun
+	}
+	if err := record(ctx, tr); err != nil {
 		return v, err
 	}
 	s.log.Info("run triggered", "project", p.ID, "trigger", t.Name, "key", key, "run", v.ID)

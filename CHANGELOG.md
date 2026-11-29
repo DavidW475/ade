@@ -10,6 +10,15 @@ section of each version as release notes.
 
 ### Added
 
+- **Retry a failed run** (#131): "Retry" on the run page (or `ade run retry <run-id> [--from
+  <step>]`) continues a failed or canceled run in its workspace – only the failed step runs again
+  (of a parallel group only the members that didn't finish), or everything from an earlier step;
+  artifacts, approved gates and costs stay. A used-up budget can be raised in the same step.
+  Triggered runs comment on their issue and report their end again; "Run again for issue #N"
+  starts a fresh run for the issue.
+
+### Added
+
 - **Resolve conflicts** (#128, ADR-046): a pull request with conflicts (or a merge that reports
   some) gets a button that merges the current base branch into the workspace and lets an agent
   resolve the conflicts; ADE then checks that no conflict markers are left, collects the branch

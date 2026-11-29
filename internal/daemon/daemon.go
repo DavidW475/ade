@@ -161,6 +161,7 @@ func Run(ctx context.Context, cfg *config.Config, cfgPath, version string, log *
 
 	// Runs before runs.Close (defer order): no new runs while the runner ends.
 	triggers := trigger.New(trigger.Options{Store: st, Projects: projects, Runs: runs, SCM: scms, Logger: log})
+	runs.SetOnRetry(triggers.Retried)
 	triggers.Start()
 	defer triggers.Close()
 

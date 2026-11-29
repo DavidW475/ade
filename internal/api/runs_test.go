@@ -114,6 +114,15 @@ func TestRunsAPI(t *testing.T) {
 		t.Fatalf("after cancel %s", v.Status)
 	}
 	a.call(t, "POST", "/api/runs/"+v.ID+"/cancel", "", http.StatusConflict, nil)
+	// A canceled run can be retried; unknown steps and runs are refused (#131).
+	a.call(t, "POST", "/api/runs/"+v.ID+"/retry", `{"from_step":"nope"}`, http.StatusBadRequest, nil)
+	a.call(t, "POST", "/api/runs/gibtsnicht/retry", `{}`, http.StatusNotFound, nil)
+	a.call(t, "POST", "/api/runs/"+v.ID+"/retry", `{}`, http.StatusOK, &v)
+	if len(v.Retries) != 1 || v.Retries[0].PrevStatus != store.RunCanceled {
+		t.Fatalf("after retry %+v", v.Retries)
+	}
+	a.call(t, "POST", "/api/runs/"+v.ID+"/retry", `{}`, http.StatusConflict, nil)
+	a.call(t, "POST", "/api/runs/"+v.ID+"/cancel", "", http.StatusOK, nil)
 	a.call(t, "GET", "/api/runs/gibtsnicht", "", http.StatusNotFound, nil)
 
 	// Triggers: nothing without login; without triggers in project.yaml an empty list.
@@ -131,5 +140,7 @@ func TestRunsAPI(t *testing.T) {
 		t.Fatalf("triggers %+v", triggers)
 	}
 	a.call(t, "POST", "/api/projects/"+p.ID+"/triggers/x/pause", "", http.StatusNotFound, nil)
+	a.call(t, "POST", "/api/projects/"+p.ID+"/triggers/x/issues/3/run", "", http.StatusNotFound, nil)
+	a.call(t, "POST", "/api/projects/"+p.ID+"/triggers/x/issues/abc/run", "", http.StatusBadRequest, nil)
 	a.call(t, "GET", "/api/projects/gibtsnicht/triggers", "", http.StatusNotFound, nil)
 }

@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Link, useParams, useSearchParams } from "react-router";
+import { useState } from "react";
+import { Link, useNavigate, useParams, useSearchParams } from "react-router";
 import { api, runActive, type Run, type RunStep } from "../api";
 import { ApprovalCard } from "../components/approvals";
 import { ArtifactVersions, ArtifactView, PlanNote, Pipeline, RunStatusBadge, RunTrigger, StepStatusBadge } from "../components/runs";
@@ -54,6 +55,19 @@ export function RunPage() {
         <RunStatusBadge status={r.status} />
         {runActive(r.status) && <CancelRun run={r} />}
       </div>
+      {(r.status === "failed" || r.status === "canceled") && <RetryRun run={r} />}
+      {r.retries && r.retries.length > 0 && (
+        <ul className="retries hint">
+          {r.retries.map((rt) => (
+            <li key={rt.ts}>
+              {formatTime(rt.ts)}: continued from step <code>{rt.from_step}</code> after <em>{rt.prev_status}</em>
+              {rt.by && <> by {rt.by}</>}
+              {rt.added_budget_usd ? <> (budget +{formatUSD(rt.added_budget_usd)})</> : null}
+              {rt.prev_error && <span className="muted"> – {rt.prev_error}</span>}
+            </li>
+          ))}
+        </ul>
+      )}
 
       {r.error && (
         <Notice tone={r.status === "canceled" ? "info" : "bad"} title={r.status === "canceled" ? "Canceled" : "Failed"}>
@@ -316,6 +330,78 @@ function Execution({ run, step, latest }: { run: Run; step: RunStep; latest: boo
 
 /** Correction rounds for an invalid structured artifact (factory.MaxFixes). */
 const MAX_FIXES = 2;
+
+/** Continue a failed or canceled run, or start a new run for its issue (#131). */
+function RetryRun({ run }: { run: Run }) {
+  const qc = useQueryClient();
+  const navigate = useNavigate();
+  const [from, setFrom] = useState("");
+  const [addBudget, setAddBudget] = useState("");
+  const refresh = () => {
+    void qc.invalidateQueries({ queryKey: ["run", run.id] });
+    void qc.invalidateQueries({ queryKey: ["runs"] });
+  };
+  const retry = useMutation({
+    mutationFn: () => api.retryRun(run.id, { from_step: from || undefined, add_budget_usd: Number(addBudget) || undefined }),
+    onSuccess: refresh,
+  });
+  const again = useMutation({
+    mutationFn: () => api.runIssueAgain(run.project_id, run.trigger ?? "", run.closes ?? 0),
+    onSuccess: (v) => void navigate(`/runs/${v.id}`),
+  });
+  // Steps that ran (up to the failed one) can be repeated from.
+  const ran = run.steps.filter((s) => s.index <= run.current && s.status !== "pending");
+  const budgetUsedUp = !!run.budget_usd && run.cost_usd >= run.budget_usd;
+  return (
+    <section className="panel">
+      {run.workspace_gone ? (
+        <p className="hint">The workspace was discarded, so the run can't be continued – start a new one.</p>
+      ) : (
+        <form
+          className="inline"
+          onSubmit={(e) => {
+            e.preventDefault();
+            retry.mutate();
+          }}
+        >
+          <button type="submit" className="primary" disabled={retry.isPending}>
+            {retry.isPending ? "Retrying …" : "Retry"}
+          </button>
+          <select value={from} onChange={(e) => setFrom(e.target.value)} aria-label="Retry from step">
+            <option value="">from the failed step</option>
+            {ran.map((s) => (
+              <option key={s.name} value={s.name}>
+                from {s.name}
+              </option>
+            ))}
+          </select>
+          {(budgetUsedUp || addBudget) && (
+            <input
+              type="number"
+              min={0}
+              step="any"
+              className="budget"
+              value={addBudget}
+              onChange={(e) => setAddBudget(e.target.value)}
+              placeholder="+ budget $"
+              aria-label="Raise the budget by (USD)"
+            />
+          )}
+          <span className="hint">Keeps the workspace, artifacts and approved gates; only the chosen step and those after it run again.</span>
+        </form>
+      )}
+      {run.trigger && run.closes ? (
+        <p>
+          <button type="button" disabled={again.isPending} onClick={() => again.mutate()}>
+            Run again for issue #{run.closes}
+          </button>{" "}
+          <span className="hint">A new run in a new workspace, with the trigger's settings; it replaces this run for the issue.</span>
+        </p>
+      ) : null}
+      {(retry.isError || again.isError) && <Notice tone="bad">{errorMessage(retry.error ?? again.error)}</Notice>}
+    </section>
+  );
+}
 
 function CancelRun({ run }: { run: Run }) {
   const qc = useQueryClient();

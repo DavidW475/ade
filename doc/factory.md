@@ -232,6 +232,15 @@ stateDiagram-v2
   artifact name `risk.json` are reserved. Example: `when: "risk.level != 'low'"` on a gate makes
   the human look only at riskier changes.
 
+**Retry** (#131): a `failed` or `canceled` run whose workspace still exists can be continued
+("Retry" on the run page, `ade run retry <run-id> [--from <step>]`, `POST /api/runs/{id}/retry`
+with an optional `from_step`). The run keeps its ID, workspace, inputs, artifacts and costs. The
+failed step gets a new pass with a new session (of a parallel group only the members that didn't
+finish); with `from_step` every step from there to the failed one runs again, the earlier passes
+stay as iterations. Done steps before stay done, approved gates stay approved. The costs so far
+count towards `budget.max_cost_usd`: if it is used up, the retry needs `add_budget_usd` (the
+dashboard offers the field). Each retry is recorded on the run (when, from which step, who).
+
 ## 4. Models and providers
 
 Roles reference **aliases** (`opus`, `sonnet`, `gpt-default`) that the global configuration maps
@@ -307,6 +316,12 @@ triggers:
   `POST /api/projects/{id}/triggers/{name}/pause`, `…/resume`);
   `GET /api/projects/{id}/triggers` returns the state, next poll or next date and the latest
   triggered runs. Runs carry their trigger (`trigger`, `trigger_ref`).
+- A retried triggered run comments on its issue ("continues from step …") and reports its end
+  again. **"Run again for issue #N"** on the run page
+  (`POST /api/projects/{id}/triggers/{name}/issues/{nr}/run`) starts a new run in a new workspace
+  with the trigger's settings, the old run's task and `Closes #N`, and replaces the old run for
+  the issue – for when the old run is useless (e.g. a wrong plan). Removing and re-adding the
+  label still doesn't start anything.
 
 ## 6. Templates
 
