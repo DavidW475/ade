@@ -55,8 +55,10 @@ type Owner struct {
 	ID   string
 }
 
-// User and Project build owners.
-func User(id string) Owner    { return Owner{store.OwnerUser, id} }
+// User is the owner for a user's credentials.
+func User(id string) Owner { return Owner{store.OwnerUser, id} }
+
+// Project is the owner for a project's credentials.
 func Project(id string) Owner { return Owner{store.OwnerProject, id} }
 
 // Info describes a stored credential without its value.

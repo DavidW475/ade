@@ -12,6 +12,7 @@ import (
 	"github.com/DavidW475/ade/internal/daemon"
 )
 
+//nolint:gosec // G101: usage text, not a credential
 const credentialsUsage = `Usage:
   ade credentials rotate-key
 
