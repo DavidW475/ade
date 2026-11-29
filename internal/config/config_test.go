@@ -96,6 +96,21 @@ func TestLoadEmptyFile(t *testing.T) {
 	}
 }
 
+const oidcRemote = "remote: { listen: 0.0.0.0:7443, public_url: https://ade.example.lan, tls: { self_signed: true } }\n"
+
+func TestLoadOIDC(t *testing.T) {
+	home := setHome(t)
+	path := filepath.Join(home, "config.yaml")
+	writeFile(t, path, oidcRemote+"auth:\n  oidc: { issuer: https://id.example.com, client_id: ade, client_secret: env:OIDC_SECRET, auto_create: member }\n")
+	c, err := Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if o := c.Auth.OIDC; o == nil || o.ButtonName() != "single sign-on" || o.Claim() != "groups" || o.AutoCreate != "member" {
+		t.Errorf("oidc = %+v", c.Auth.OIDC)
+	}
+}
+
 func TestLoadRejectsInvalid(t *testing.T) {
 	cases := map[string]string{
 		"not-loopback":       "listen: 0.0.0.0:7000\n",
@@ -130,6 +145,12 @@ func TestLoadRejectsInvalid(t *testing.T) {
 		"mcp-header-newline": "mcp:\n  gh: { url: https://example.com/mcp, headers: { X-A: \"a\\nb\" } }\n",
 		"mcp-header-many":    "mcp:\n  gh:\n    url: https://example.com/mcp\n    headers:\n" + strings.Repeat("      X-H: x\n", 0) + manyHeaders(21),
 		"mcp-plain-token":    "mcp:\n  gh: { url: https://example.com/mcp, token: ghp_abc }\n",
+		"oidc-no-remote":     "auth:\n  oidc: { issuer: https://id.example.com, client_id: ade }\n",
+		"oidc-http":          oidcRemote + "auth:\n  oidc: { issuer: http://id.example.com, client_id: ade }\n",
+		"oidc-no-client":     oidcRemote + "auth:\n  oidc: { issuer: https://id.example.com }\n",
+		"oidc-plain-secret":  oidcRemote + "auth:\n  oidc: { issuer: https://id.example.com, client_id: ade, client_secret: s3cret }\n",
+		"oidc-auto-admin":    oidcRemote + "auth:\n  oidc: { issuer: https://id.example.com, client_id: ade, auto_create: admin }\n",
+		"oidc-bad-domain":    oidcRemote + "auth:\n  oidc: { issuer: https://id.example.com, client_id: ade, allowed_domains: [\"@x.com\"] }\n",
 	}
 	for name, content := range cases {
 		t.Run(name, func(t *testing.T) {

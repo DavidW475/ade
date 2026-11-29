@@ -49,6 +49,14 @@ Global settings of the daemon. Changes take effect after a restart of the daemon
 | `remote.tls.key_file` | path | – | Its private key (PEM). |
 | `remote.tls.self_signed` | bool | `false` | ADE creates a local CA and a certificate for the host and `*.host` in `<data_dir>/tls`; import `ca.crt` on the other machines. |
 | `remote.share_host_credentials` | bool | `false` | Sessions of user accounts fall back to the host's provider credentials (`providers.*.api_key`/`oauth_token`) when neither the user nor the project has one, and pushes, pull requests and merges of users fall back to the host's SCM login (`gh auth login`, `scm.azure.token`, git credentials). Off: users need their own key and SCM token (Account page) or the project's. Sessions and deliveries of the machine's owner and of triggers always use the host's. |
+| `auth.oidc.issuer` | string | – | Enables **Sign in with …** on the remote listener through an OpenID Connect provider (authorization code flow with PKCE, state and nonce). Issuer URL (https), e.g. `https://login.microsoftonline.com/<tenant>/v2.0`, `https://accounts.google.com`, `https://keycloak.example.com/realms/<realm>`. Register `https://<public host>/auth/oidc/callback` as redirect URI. |
+| `auth.oidc.client_id` | string | – | Client ID of ADE at the provider. |
+| `auth.oidc.client_secret` | string | – | Reference (`env:VAR` or `file:PATH`) to the client secret; empty for a public client (PKCE only). |
+| `auth.oidc.name` | string | `single sign-on` | Name on the login button, e.g. `Microsoft`. |
+| `auth.oidc.allowed_domains` | list | – | Only verified e-mail addresses of these domains may log in. |
+| `auth.oidc.allowed_groups` | list | – | Only members of one of these groups may log in (claim `groups_claim`; Entra ID sends group object IDs). |
+| `auth.oidc.groups_claim` | string | `groups` | ID token claim with the groups. |
+| `auth.oidc.auto_create` | string | – (off) | Role (`member` or `viewer`) of users created at their first login. Off: only accounts an admin created with the user's e-mail address (`ade user add --email`) can log in; they are linked at the first login. |
 | `scm.azure.token` | string | – | Reference (`env:VAR` or `file:PATH`) to an Azure DevOps personal access token with the scopes *Code (read & write)* and *Work items (read & write)*. Used for pull requests and work items of Azure DevOps projects; stays in the daemon. GitHub needs nothing here (`gh auth login`). |
 | `defaults.adapter` | string | `claude` | Adapter for new agents when neither the dashboard nor `project.yaml` sets one. |
 | `defaults.sandbox` | bool | `true` | New workspaces run in the Docker sandbox (can be switched per start). |

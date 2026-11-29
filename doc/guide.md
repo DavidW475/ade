@@ -129,11 +129,27 @@ projects they are members of – add them on the project page under **Members** 
 | developer | additionally create workspaces, start agents and runs, use terminal and IDE, answer tool and network approvals |
 | maintainer | additionally merge, create PRs, discard workspaces, approve factory gates, pause triggers, manage members |
 
+**Single sign-on:** with `auth.oidc` in `config.yaml` (Entra ID, Google, Keycloak, …) the login
+page also offers **Sign in with …**. Prepare accounts with `ade user add --email alice@example.com
+alice` (linked at the first login), or let ADE create them with `auto_create: member`;
+`allowed_domains` and `allowed_groups` restrict who may log in:
+
+```yaml
+auth:
+  oidc:
+    name: Microsoft
+    issuer: https://login.microsoftonline.com/<tenant>/v2.0
+    client_id: 00000000-0000-0000-0000-000000000000
+    client_secret: file:~/.config/ade/oidc.secret
+    allowed_domains: [example.com]
+    auto_create: member
+```
+
 A user with the global role `viewer` can only read, whatever their project role. With
 `approvals: { require_other_user: true }` in `.ade/project.yaml` a run's gates need a second
 person: whoever started the run can't approve them (admins can, with a confirmation that is
 logged). Workspaces,
-sessions and runs show who started them; OIDC login in #165.
+sessions and runs show who started them.
 
 ### Audit log
 

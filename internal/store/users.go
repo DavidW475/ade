@@ -30,25 +30,33 @@ type User struct {
 	// (UTC day and month; 0: none, #142).
 	DailyBudgetUSD   float64 `json:"daily_budget_usd,omitempty"`
 	MonthlyBudgetUSD float64 `json:"monthly_budget_usd,omitempty"`
+	// OIDCEmail links the account at its first OIDC login with this verified address (#165);
+	// OIDCSubject is the linked identity ("<issuer>|<sub>", not shown by the API).
+	OIDCEmail   string `json:"oidc_email,omitempty"`
+	OIDCSubject string `json:"-"`
+	// OIDCLinked reports whether an OIDC identity is linked.
+	OIDCLinked bool `json:"oidc_linked,omitempty"`
 }
 
-const userCols = `id, name, display_name, role, created_at, disabled_at, daily_budget_usd, monthly_budget_usd`
+const userCols = `id, name, display_name, role, created_at, disabled_at, daily_budget_usd, monthly_budget_usd, oidc_email, oidc_subject`
 
 func scanUser(row interface{ Scan(...any) error }) (*User, error) {
 	var u User
 	var created string
 	var disabled sql.NullString
-	if err := row.Scan(&u.ID, &u.Name, &u.DisplayName, &u.Role, &created, &disabled, &u.DailyBudgetUSD, &u.MonthlyBudgetUSD); err != nil {
+	if err := row.Scan(&u.ID, &u.Name, &u.DisplayName, &u.Role, &created, &disabled, &u.DailyBudgetUSD, &u.MonthlyBudgetUSD,
+		&u.OIDCEmail, &u.OIDCSubject); err != nil {
 		return nil, err
 	}
 	u.CreatedAt, u.DisabledAt = parseTime(created), nullTime(disabled)
+	u.OIDCLinked = u.OIDCSubject != ""
 	return &u, nil
 }
 
 // CreateUser stores a user; a taken name is a Conflict.
 func (s *Store) CreateUser(ctx context.Context, u *User) error {
-	_, err := s.db.ExecContext(ctx, `INSERT INTO users (id, name, display_name, role) VALUES (?, ?, ?, ?)`,
-		u.ID, u.Name, u.DisplayName, u.Role)
+	_, err := s.db.ExecContext(ctx, `INSERT INTO users (id, name, display_name, role, oidc_email, oidc_subject) VALUES (?, ?, ?, ?, ?, ?)`,
+		u.ID, u.Name, u.DisplayName, u.Role, strings.ToLower(u.OIDCEmail), u.OIDCSubject)
 	if err != nil && strings.Contains(err.Error(), "UNIQUE") {
 		return apperr.Conflict("user %s already exists", u.Name)
 	}
@@ -78,6 +86,29 @@ func (s *Store) FindUser(ctx context.Context, ref string) (*User, error) {
 		return nil, apperr.NotFound("user %s not found", ref)
 	}
 	return u, err
+}
+
+// FindUserByOIDC returns the user linked to an OIDC identity.
+func (s *Store) FindUserByOIDC(ctx context.Context, subject string) (*User, error) {
+	u, err := scanUser(s.db.QueryRowContext(ctx, `SELECT `+userCols+` FROM users WHERE oidc_subject = ? AND oidc_subject != ''`, subject))
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, apperr.NotFound("no user for this identity")
+	}
+	return u, err
+}
+
+// LinkOIDC links the OIDC identity subject to the not yet linked user with the e-mail address
+// email and returns the user (NotFound: none).
+func (s *Store) LinkOIDC(ctx context.Context, email, subject string) (*User, error) {
+	res, err := s.db.ExecContext(ctx, `UPDATE users SET oidc_subject = ? WHERE oidc_email = ? AND oidc_email != '' AND oidc_subject = ''`,
+		subject, strings.ToLower(email))
+	if err != nil {
+		return nil, err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return nil, apperr.NotFound("no user for %s", email)
+	}
+	return s.FindUserByOIDC(ctx, subject)
 }
 
 // ListUsers returns all users by name.
@@ -114,6 +145,8 @@ type UserUpdate struct {
 	// DailyBudgetUSD and MonthlyBudgetUSD set the user's budgets (0: none).
 	DailyBudgetUSD   *float64
 	MonthlyBudgetUSD *float64
+	// OIDCEmail sets the address for OIDC linking; a change also removes the linked identity.
+	OIDCEmail *string
 }
 
 // UpdateUser changes a user. Disabling also ends all its sessions.
@@ -127,8 +160,10 @@ func (s *Store) UpdateUser(ctx context.Context, id string, u UserUpdate) error {
 		role         = COALESCE(?2, role),
 		disabled_at  = CASE WHEN ?3 IS NULL THEN disabled_at WHEN ?3 THEN COALESCE(disabled_at, strftime('%Y-%m-%dT%H:%M:%SZ', 'now')) ELSE NULL END,
 		daily_budget_usd   = COALESCE(?5, daily_budget_usd),
-		monthly_budget_usd = COALESCE(?6, monthly_budget_usd)
-		WHERE id = ?4`, u.DisplayName, u.Role, dis, id, u.DailyBudgetUSD, u.MonthlyBudgetUSD)
+		monthly_budget_usd = COALESCE(?6, monthly_budget_usd),
+		oidc_subject = CASE WHEN ?7 IS NULL OR ?7 = oidc_email THEN oidc_subject ELSE '' END,
+		oidc_email   = COALESCE(?7, oidc_email)
+		WHERE id = ?4`, u.DisplayName, u.Role, dis, id, u.DailyBudgetUSD, u.MonthlyBudgetUSD, lowerPtr(u.OIDCEmail))
 	if err != nil {
 		return err
 	}
@@ -292,7 +327,8 @@ func (s *Store) CreateInvitation(ctx context.Context, hash, userID string, expir
 
 // InvitationUser returns the user of an unused, valid invitation.
 func (s *Store) InvitationUser(ctx context.Context, hash string, now time.Time) (*User, error) {
-	u, err := scanUser(s.db.QueryRowContext(ctx, `SELECT u.id, u.name, u.display_name, u.role, u.created_at, u.disabled_at, u.daily_budget_usd, u.monthly_budget_usd
+	u, err := scanUser(s.db.QueryRowContext(ctx, `SELECT u.id, u.name, u.display_name, u.role, u.created_at, u.disabled_at, u.daily_budget_usd, u.monthly_budget_usd,
+		u.oidc_email, u.oidc_subject
 		FROM invitations i JOIN users u ON u.id = i.user_id
 		WHERE i.token_hash = ? AND i.used_at IS NULL AND i.expires_at > ? AND u.disabled_at IS NULL`, hash, now.UTC().Format(time.RFC3339)))
 	if errors.Is(err, sql.ErrNoRows) {
@@ -321,4 +357,12 @@ func (s *Store) DeleteExpiredUserData(ctx context.Context, now time.Time) error 
 	}
 	_, err := s.db.ExecContext(ctx, `DELETE FROM invitations WHERE expires_at <= ? OR used_at IS NOT NULL`, t)
 	return err
+}
+
+func lowerPtr(s *string) *string {
+	if s == nil {
+		return nil
+	}
+	v := strings.ToLower(strings.TrimSpace(*s))
+	return &v
 }

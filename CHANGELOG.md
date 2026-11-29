@@ -6,6 +6,13 @@ section of each version as release notes.
 
 ## [Unreleased]
 
+### Added
+
+- **Single sign-on with OIDC** (#165, ADR-044): with `auth.oidc` in `config.yaml` (Entra ID,
+  Google, Keycloak, …) the remote listener's login page offers "Sign in with …". Accounts are
+  prepared with `ade user add --email` or created at the first login (`auto_create`);
+  `allowed_domains` and `allowed_groups` restrict who may log in.
+
 ## [0.5.0] – 2026-11-29
 
 ### Added

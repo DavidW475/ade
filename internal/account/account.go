@@ -370,6 +370,15 @@ func (s *Service) SetRole(ctx context.Context, userID, role string) error {
 	return s.opts.Store.UpdateUser(ctx, userID, store.UserUpdate{Role: &role})
 }
 
+// SetOIDCEmail sets the e-mail address with which the user's account is linked at its first
+// OIDC login ("" removes it); a changed address also removes a linked identity.
+func (s *Service) SetOIDCEmail(ctx context.Context, userID, email string) error {
+	if email != "" && (!strings.Contains(email, "@") || len(email) > 254 || strings.ContainsAny(email, " \n")) {
+		return apperr.Invalid("oidc_email: %q is not an e-mail address", email)
+	}
+	return s.opts.Store.UpdateUser(ctx, userID, store.UserUpdate{OIDCEmail: &email})
+}
+
 // SetBudgets changes the daily and monthly budget of a user (nil: unchanged, 0: none). The
 // caller validates the values.
 func (s *Service) SetBudgets(ctx context.Context, userID string, daily, monthly *float64) error {

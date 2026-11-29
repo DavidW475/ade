@@ -55,6 +55,8 @@ type Options struct {
 	Approvals *approval.Service
 	// Usage returns costs and tokens (optional; without it GET /api/usage is missing).
 	Usage UsageStore
+	// OIDC is the OIDC login of the remote listener (optional, #165).
+	OIDC *account.OIDC
 	// Audit is the audit log (optional; without it nothing is recorded and GET /api/audit is
 	// missing).
 	Audit AuditStore
@@ -141,6 +143,7 @@ func New(opts Options) *Server {
 	s.routesTriggers(mux)
 	s.routesUpdate(mux)
 	s.routesAudit(mux)
+	s.routesOIDC(mux)
 	unknown := func(w http.ResponseWriter, _ *http.Request) {
 		writeError(w, http.StatusNotFound, "unknown API path")
 	}

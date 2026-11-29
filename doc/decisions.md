@@ -774,3 +774,22 @@ ones as *superseded by ADR-xxx* instead of deleting them.
 - **Consequences:** a new security-relevant route needs an entry in `auditRoutes` (a test checks
   that every entry names an existing route, not the reverse). Changes to `.ade/project.yaml` are
   not detected (they come with the repository's history).
+
+## ADR-044: OIDC login next to passkeys
+
+- **Context:** teams want to log in with their organization's identity provider instead of
+  registering passkeys (#140, #165).
+- **Decision:** optional `auth.oidc` (issuer, client ID, client secret reference) adds
+  "Sign in with …" on the remote listener. ADE runs the authorization code flow with PKCE,
+  state and nonce (`coreos/go-oidc` + `golang.org/x/oauth2`, Apache-2.0/BSD-3). The state is
+  kept in memory for 10 minutes, used once and bound to the browser by a `SameSite=Lax` cookie
+  (the provider returns with a cross-site GET). The ID token is verified against the provider's
+  JWKS. Users are matched by `issuer|sub` (`users.oidc_subject`); an admin can prepare an account
+  with an e-mail address, which links at the first login with that verified address; with
+  `auto_create` (member or viewer, never admin) ADE creates the user. `allowed_domains` and
+  `allowed_groups` restrict logins. The login then gets the same persistent session as a passkey
+  login.
+- **Consequences:** the provider is discovered at the first login, so an unreachable provider
+  only breaks the OIDC button. Passwords stay out; passkeys keep working next to OIDC. A user
+  removed at the provider keeps an existing ADE session until it expires or an admin disables
+  the account.
