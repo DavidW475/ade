@@ -48,9 +48,11 @@ type HubOptions struct {
 type Hub struct {
 	opts HubOptions
 
-	mu    sync.Mutex
-	conns map[string]*nodeConn
-	fails map[string][]time.Time // failed enrollments per IP
+	mu      sync.Mutex
+	conns   map[string]*nodeConn
+	fails   map[string][]time.Time // failed enrollments per IP
+	nextID  uint64
+	streams map[string]*pendingStream
 }
 
 type nodeConn struct {
@@ -59,6 +61,13 @@ type nodeConn struct {
 	lastMsg   time.Time
 	heartbeat Heartbeat
 	remote    string
+
+	ctx  context.Context
+	ws   *websocket.Conn
+	wmu  sync.Mutex // one writer at a time
+	done chan struct{}
+	// pending calls by ID (guarded by Hub.mu)
+	pending map[uint64]chan *Result
 }
 
 // NewHub creates the hub side.
@@ -72,7 +81,7 @@ func NewHub(o HubOptions) *Hub {
 	if o.Heartbeat <= 0 {
 		o.Heartbeat = HeartbeatInterval
 	}
-	return &Hub{opts: o, conns: map[string]*nodeConn{}, fails: map[string][]time.Time{}}
+	return &Hub{opts: o, conns: map[string]*nodeConn{}, fails: map[string][]time.Time{}, streams: map[string]*pendingStream{}}
 }
 
 func hashSecret(s string) string {
@@ -111,6 +120,7 @@ func (h *Hub) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST "+EnrollPath, h.handleEnroll)
 	mux.HandleFunc("GET "+ConnectPath, h.handleConnect)
+	mux.HandleFunc("GET "+StreamPath, h.handleStream)
 	return mux
 }
 
@@ -286,7 +296,9 @@ func (h *Hub) handleConnect(w http.ResponseWriter, r *http.Request) {
 	if err := h.opts.Store.NodeSeen(ctx, n.ID, now, caps); err != nil {
 		h.opts.Logger.Error("store node", "node", n.Name, "err", err)
 	}
-	nc := &nodeConn{cancel: cancel, since: now, lastMsg: now, remote: r.RemoteAddr}
+	nc := &nodeConn{cancel: cancel, since: now, lastMsg: now, remote: r.RemoteAddr,
+		ctx: ctx, ws: c, done: make(chan struct{}), pending: map[uint64]chan *Result{}}
+	defer close(nc.done)
 	h.register(n.ID, nc)
 	defer h.unregister(n.ID, nc)
 	h.opts.Logger.Info("node online", "node", n.Name, "remote", r.RemoteAddr, "version", hello.Hello.Capabilities.Version)
@@ -307,10 +319,23 @@ func (h *Hub) handleConnect(w http.ResponseWriter, r *http.Request) {
 			}
 			return
 		}
+		h.mu.Lock()
+		nc.lastMsg = h.opts.Now()
+		h.mu.Unlock()
+		if m.Type == "result" && m.Result != nil {
+			h.mu.Lock()
+			ch := nc.pending[m.Result.ID]
+			delete(nc.pending, m.Result.ID)
+			h.mu.Unlock()
+			if ch != nil {
+				ch <- m.Result
+			}
+			continue
+		}
 		if m.Type == "heartbeat" && m.Heartbeat != nil {
 			at := h.opts.Now()
 			h.mu.Lock()
-			nc.lastMsg, nc.heartbeat = at, *m.Heartbeat
+			nc.heartbeat = *m.Heartbeat
 			h.mu.Unlock()
 			if err := h.opts.Store.NodeSeen(ctx, n.ID, at, nil); err != nil && ctx.Err() == nil {
 				h.opts.Logger.Error("store node", "node", n.Name, "err", err)

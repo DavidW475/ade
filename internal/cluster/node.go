@@ -15,11 +15,13 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"net"
 	"net/http"
 	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/coder/websocket"
@@ -27,13 +29,14 @@ import (
 
 // Files of an enrolled node in its data directory (all 0600 in a 0700 directory).
 const (
-	NodeDir      = "node"
-	nodeStateFn  = "node.json"
-	nodeKeyFn    = "node.key"
-	nodeCertFn   = "node.crt"
-	nodeHubCAFn  = "hub-node-ca.crt"
-	maxBackoff   = time.Minute
-	firstBackoff = time.Second
+	NodeDir           = "node"
+	nodeStateFn       = "node.json"
+	nodeKeyFn         = "node.key"
+	nodeCertFn        = "node.crt"
+	nodeHubCAFn       = "hub-node-ca.crt"
+	maxBackoff        = time.Minute
+	firstBackoff      = time.Second
+	streamDialTimeout = 30 * time.Second
 )
 
 // NodeState is what a node remembers about its enrollment.
@@ -186,6 +189,9 @@ type ClientOptions struct {
 	OnWelcome func(Welcome)
 	// Backoff overrides the first reconnect delay (tests).
 	Backoff time.Duration
+	// Handlers serve the hub's RPCs by method; Streams its byte streams by kind.
+	Handlers map[string]Handler
+	Streams  map[string]StreamHandler
 }
 
 // RunNode keeps the node connected to the hub until ctx ends: hello, heartbeats, reconnect with
@@ -278,26 +284,123 @@ func connectOnce(ctx context.Context, st *NodeState, cert *tls.Certificate, o Cl
 	if interval <= 0 {
 		interval = HeartbeatInterval
 	}
-	// Reading notices a closed connection; the hub sends nothing else for now.
-	rctx := c.CloseRead(ctx)
+	cctx, cancelConn := context.WithCancel(ctx)
+	defer cancelConn()
+	var wmu sync.Mutex
+	send := func(m Message) error {
+		wmu.Lock()
+		defer wmu.Unlock()
+		return writeMsg(cctx, c, m)
+	}
+	readErr := make(chan error, 1)
+	go func() { readErr <- serveHub(cctx, c, st, cert, o, send) }()
 	t := time.NewTicker(interval)
 	defer t.Stop()
 	for {
 		select {
-		case <-rctx.Done():
+		case err := <-readErr:
 			if ctx.Err() != nil {
 				_ = c.Close(websocket.StatusNormalClosure, "node stops")
 				return nil
 			}
-			return errors.New("the hub closed the connection")
+			return fmt.Errorf("the hub closed the connection: %w", err)
 		case <-t.C:
 			hb := Heartbeat{}
 			if o.Load != nil {
 				hb = o.Load()
 			}
-			if err := writeMsg(ctx, c, Message{Type: "heartbeat", Heartbeat: &hb}); err != nil {
+			if err := send(Message{Type: "heartbeat", Heartbeat: &hb}); err != nil {
 				return err
 			}
 		}
 	}
+}
+
+// Handler serves an RPC on the node: params in, a JSON-encodable answer out.
+type Handler func(ctx context.Context, params json.RawMessage) (any, error)
+
+// StreamHandler serves a byte stream the hub opened; it returns when the stream is done.
+type StreamHandler func(ctx context.Context, params json.RawMessage, conn net.Conn) error
+
+// serveHub reads the hub's calls and stream requests until the connection ends.
+func serveHub(ctx context.Context, c *websocket.Conn, st *NodeState, cert *tls.Certificate, o ClientOptions, send func(Message) error) error {
+	for {
+		var m Message
+		if err := readJSON(ctx, c, &m); err != nil {
+			return err
+		}
+		switch {
+		case m.Type == "call" && m.Call != nil:
+			go func(call Call) {
+				res := runCall(ctx, o.Handlers, call)
+				if err := send(Message{Type: "result", Result: res}); err != nil {
+					o.Logger.Warn("send result", "method", call.Method, "err", err)
+				}
+			}(*m.Call)
+		case m.Type == "stream" && m.Stream != nil:
+			go func(req StreamReq) {
+				if err := serveStream(ctx, st, cert, o, req); err != nil {
+					o.Logger.Warn("stream", "kind", req.Kind, "err", err)
+				}
+			}(*m.Stream)
+		}
+	}
+}
+
+func runCall(ctx context.Context, handlers map[string]Handler, call Call) *Result {
+	res := &Result{ID: call.ID}
+	h := handlers[call.Method]
+	if h == nil {
+		res.Error, res.Kind = "unknown method "+call.Method+" – update ADE on the node", "invalid"
+		return res
+	}
+	if call.TimeoutMS > 0 {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, time.Duration(call.TimeoutMS)*time.Millisecond)
+		defer cancel()
+	}
+	v, err := h(ctx, call.Params)
+	if err != nil {
+		res.Error, res.Kind = err.Error(), errorKind(err)
+		return res
+	}
+	if v != nil {
+		raw, err := json.Marshal(v)
+		if err != nil {
+			res.Error = "encode answer: " + err.Error()
+			return res
+		}
+		res.Value = raw
+	}
+	return res
+}
+
+// serveStream dials the stream connection back to the hub and runs its handler on it.
+func serveStream(ctx context.Context, st *NodeState, cert *tls.Certificate, o ClientOptions, req StreamReq) error {
+	h := o.Streams[req.Kind]
+	if h == nil {
+		return fmt.Errorf("unknown stream %s", req.Kind)
+	}
+	u, host, err := hubHost(st.HubURL)
+	if err != nil {
+		return err
+	}
+	u.Scheme = "wss"
+	httpc := &http.Client{Transport: &http.Transport{TLSClientConfig: hubTLS(host, st.Pin, cert)}}
+	dctx, cancel := context.WithTimeout(ctx, streamDialTimeout)
+	c, res, err := websocket.Dial(dctx, u.String()+StreamPath+"?id="+url.QueryEscape(req.ID),
+		&websocket.DialOptions{HTTPClient: httpc, CompressionMode: websocket.CompressionDisabled})
+	cancel()
+	if res != nil && res.Body != nil {
+		_ = res.Body.Close()
+	}
+	if err != nil {
+		return err
+	}
+	c.SetReadLimit(-1)
+	sctx, scancel := context.WithCancel(ctx)
+	defer scancel()
+	conn := websocket.NetConn(sctx, c, websocket.MessageBinary)
+	defer func() { _ = conn.Close() }()
+	return h(sctx, req.Params, conn)
 }

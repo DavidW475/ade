@@ -7,6 +7,7 @@ import (
 	"crypto/sha256"
 	"crypto/x509"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"strings"
 	"time"
@@ -19,6 +20,8 @@ const ProtocolVersion = 1
 const (
 	EnrollPath  = "/node/enroll"
 	ConnectPath = "/node/connect"
+	// StreamPath is dialed by the node for a byte stream the hub asked for (?id=<stream>).
+	StreamPath = "/node/stream"
 )
 
 // HeartbeatInterval is how often a node reports; after OfflineAfter without a message the hub
@@ -50,8 +53,12 @@ type Capabilities struct {
 
 // Message is a message on the node connection (JSON text frames).
 type Message struct {
-	// Type is hello (node → hub), welcome (hub → node), heartbeat (node → hub) or error.
+	// Type is hello (node → hub), welcome (hub → node), heartbeat (node → hub), call (hub →
+	// node), result (node → hub), stream (hub → node: dial StreamPath) or error.
 	Type      string     `json:"type"`
+	Call      *Call      `json:"call,omitempty"`
+	Result    *Result    `json:"result,omitempty"`
+	Stream    *StreamReq `json:"stream,omitempty"`
 	Hello     *Hello     `json:"hello,omitempty"`
 	Welcome   *Welcome   `json:"welcome,omitempty"`
 	Heartbeat *Heartbeat `json:"heartbeat,omitempty"`
@@ -116,4 +123,29 @@ func ParseToken(t string) (secret, pin string, err error) {
 		return "", "", errors.New("the token's hub pin is not hex")
 	}
 	return secret, pin, nil
+}
+
+// Call is an RPC from the hub to a node.
+type Call struct {
+	ID     uint64          `json:"id"`
+	Method string          `json:"method"`
+	Params json.RawMessage `json:"params,omitempty"`
+	// TimeoutMS is the caller's deadline (0: none).
+	TimeoutMS int64 `json:"timeout_ms,omitempty"`
+}
+
+// Result answers a Call.
+type Result struct {
+	ID    uint64          `json:"id"`
+	Value json.RawMessage `json:"value,omitempty"`
+	Error string          `json:"error,omitempty"`
+	// Kind is the apperr kind of Error (not_found, invalid, conflict; '' = other).
+	Kind string `json:"kind,omitempty"`
+}
+
+// StreamReq asks the node to dial StreamPath?id=ID and serve the stream Kind on that connection.
+type StreamReq struct {
+	ID     string          `json:"id"`
+	Kind   string          `json:"kind"`
+	Params json.RawMessage `json:"params,omitempty"`
 }

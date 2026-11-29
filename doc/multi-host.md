@@ -85,14 +85,15 @@ sessions, unsent events, the workspaces it holds).
   The hub has its own listener for nodes (`hub.listen`, ADR-048) with the remote listener's TLS
   certificate: it asks for client certificates of the node CA, which a browser-facing listener
   shouldn't do. One long-lived connection per node.
-- **Multiplexing:** frames `{stream, type, payload}` over the WebSocket; stream 0 is control
-  (hello, heartbeat, capabilities); every RPC and every byte stream (events, PTY, IDE, setup
-  output) gets its own stream ID with credit-based flow control, so a busy IDE doesn't stall
-  agent events. (A ready-made multiplexer like `yamux` over the WebSocket's `net.Conn` is the
-  first choice; it has to be Apache-2.0-compatible and without cgo.)
-- **RPC:** JSON request/response per stream, versioned (`v1`), method names
-  `workspace.Create`, `agent.Input`, …; errors carry the `apperr` kind so the hub maps them to
-  HTTP as today. Deadlines travel with the request.
+- **RPC** (ADR-049): small JSON messages on the control connection – `call {id, method, params,
+  timeout}` from the hub, `result {id, value | error + apperr kind}` from the node; calls run in
+  parallel on the node, the hub's deadline travels with the call, a call ends with "node offline"
+  when the connection drops. Method names `workspace.Create`, `agent.Input`, …
+- **Byte streams** (events, PTY, IDE, setup output): the hub sends `stream {id, kind, params}`,
+  the node dials `wss://<hub>/node/stream?id=…` with its client certificate and serves the stream
+  on that connection. One TCP/TLS connection per stream gives each its own flow control (a busy
+  IDE can't stall agent events) without a multiplexer; only the node the stream was asked of can
+  take it.
 - **Heartbeat** every 10 s with load (running sessions, containers, CPU/memory) and
   capabilities (container runtime, adapters installed, max sessions, labels like `gpu`). Three
   missed heartbeats = **offline**.
@@ -183,7 +184,7 @@ New trust boundary: **hub ↔ node**. See the threat model (§4.8).
 
 ## 11. Open questions
 
-- Multiplexer: `yamux` vs. HTTP/2 streams over the WebSocket – decided in #147 with a
-  benchmark of PTY latency under load.
+- ~~Multiplexer~~: decided in ADR-049 – RPCs on the control connection, one dialed-back
+  connection per byte stream.
 - Whether nodes compute risk and checks locally (saves transfer) or the hub fetches the diff.
 - Limits per user across nodes (budgets are global already, M15).

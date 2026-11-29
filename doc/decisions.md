@@ -868,3 +868,17 @@ ones as *superseded by ADR-xxx* instead of deleting them.
   key (not its certificate) needs a re-enrollment of nodes with a self-signed certificate;
   certificate renewal of nodes over the connection is still to do.
 
+## ADR-049: Hub ↔ node: RPCs on the control connection, one connection per byte stream
+
+- **Context:** ADR-047 left open how RPCs and byte streams (events, terminals, IDEs) share the
+  node connection: a multiplexer (`yamux`, MPL-2.0; HTTP/2 streams) or something simpler (#148).
+- **Decision:** RPCs are JSON `call`/`result` messages with IDs on the existing control WebSocket
+  (they are small; many run at once; errors keep their `apperr` kind; the deadline travels with the
+  call). For a byte stream the hub sends `stream {id, kind}`, and the node dials a new WebSocket to
+  `/node/stream?id=…` with its client certificate; the hub hands that connection to the waiting
+  caller as a `net.Conn`. Only the node the stream was requested from can take it.
+- **Consequences:** no multiplexer to write or depend on; each stream has its own TCP flow
+  control, so a busy IDE or terminal can't stall calls or events. Opening a stream costs a TLS
+  handshake (milliseconds), fine for sessions, terminals and IDEs that live for minutes. Nodes keep
+  dialing outwards only.
+
