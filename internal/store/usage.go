@@ -81,6 +81,17 @@ type UsageTotal struct {
 	Count    int  `json:"count"`
 }
 
+// Add adds another total.
+func (t *UsageTotal) Add(o UsageTotal) {
+	t.CostUSD += o.CostUSD
+	t.InputTokens += o.InputTokens
+	t.OutputTokens += o.OutputTokens
+	t.CacheReadTokens += o.CacheReadTokens
+	t.CacheWriteTokens += o.CacheWriteTokens
+	t.Unpriced = t.Unpriced || o.Unpriced
+	t.Count += o.Count
+}
+
 // UsageFilter restricts UsageTotals; empty fields do not filter.
 type UsageFilter struct {
 	ProjectID   string

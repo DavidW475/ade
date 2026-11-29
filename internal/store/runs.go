@@ -86,6 +86,8 @@ type Run struct {
 	Trigger    string `json:"trigger,omitempty"`
 	TriggerRef string `json:"trigger_ref,omitempty"`
 	Closes     int    `json:"closes,omitempty"`
+	// CreatedBy is the user who started the run ('' = owner or trigger).
+	CreatedBy string `json:"created_by,omitempty"`
 	// CostUSD is the sum of the usage of all sessions of the run (table usage, kept after
 	// the workspace is discarded).
 	CostUSD float64 `json:"cost_usd"`
@@ -124,7 +126,7 @@ type RunStep struct {
 
 const runCols = `r.id, r.project_id, r.workspace_id, r.factory, r.source, r.definition, r.inputs, r.task, r.sandbox,
 	r.status, r.current, r.error, r.budget_usd, r.max_duration_s, r.created_at, r.updated_at, r.ended_at,
-	r.trigger, r.trigger_ref, r.closes,
+	r.trigger, r.trigger_ref, r.closes, r.created_by,
 	COALESCE((SELECT SUM(u.cost_usd) FROM usage u WHERE u.session_id IN
 		(SELECT rs.session_id FROM run_steps rs WHERE rs.run_id = r.id AND rs.session_id != '')), 0)`
 
@@ -135,7 +137,7 @@ func scanRun(row interface{ Scan(...any) error }) (*Run, error) {
 	var maxDur int64
 	if err := row.Scan(&r.ID, &r.ProjectID, &r.WorkspaceID, &r.Factory, &r.Source, &def, &inputs, &r.Task, &r.Sandbox,
 		&r.Status, &r.Current, &r.Error, &r.BudgetUSD, &maxDur, &created, &updated, &ended,
-		&r.Trigger, &r.TriggerRef, &r.Closes, &r.CostUSD); err != nil {
+		&r.Trigger, &r.TriggerRef, &r.Closes, &r.CreatedBy, &r.CostUSD); err != nil {
 		return nil, err
 	}
 	r.Definition = json.RawMessage(def)

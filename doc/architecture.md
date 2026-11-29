@@ -48,6 +48,15 @@ flowchart LR
     API --> ST
 ```
 
+### Permissions (M15, ADR-036)
+
+Every authenticated route has an entry in `routePerms` (`internal/api/permissions.go`): the
+permission it needs (`login`, `read`, `work`, `maintain`, `admin`) and how the project is found
+(path ID of a project, workspace, session, run, approval or egress exception; or the query).
+The owner and admins may do everything; users get the permissions of their project role, capped
+by the global role viewer. Lists are filtered to visible projects; projects a user can't see
+answer 404. A route without an entry answers 500 and fails `TestEveryRouteHasAPermission`.
+
 ### Guiding principles
 
 1. **Daemon first, the UI is replaceable.** Agents keep running when the browser is closed.

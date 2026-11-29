@@ -59,6 +59,9 @@ func (s *Server) handleListAutoMerges(w http.ResponseWriter, r *http.Request) {
 		s.writeAppError(w, err)
 		return
 	}
+	if !accessFor(r).all {
+		entries = visible(r, entries, func(e factory.AutoMergeEntry) string { return e.ProjectID })
+	}
 	writeJSON(w, http.StatusOK, AutoMergeList{Entries: entries, Summary: sum})
 }
 

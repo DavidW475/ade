@@ -239,6 +239,7 @@ func Run(ctx context.Context, cfg *config.Config, version string, log *slog.Logg
 		Remote:     remote,
 		Accounts:   accounts,
 		Users:      st,
+		Members:    st,
 		// Like the manager: without configuration claude applies.
 		DefaultAdapter: defaultAdapter(cfg),
 	})

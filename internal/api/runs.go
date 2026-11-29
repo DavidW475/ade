@@ -44,7 +44,7 @@ func (s *Server) handleListRuns(w http.ResponseWriter, r *http.Request) {
 		s.writeAppError(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, runs)
+	writeJSON(w, http.StatusOK, visible(r, runs, func(v *factory.View) string { return v.ProjectID }))
 }
 
 func (s *Server) handleStartRun(w http.ResponseWriter, r *http.Request) {
@@ -53,10 +53,17 @@ func (s *Server) handleStartRun(w http.ResponseWriter, r *http.Request) {
 		s.writeAppError(w, err)
 		return
 	}
+	if !s.requireProject(w, r, permWork, req.ProjectID) {
+		return
+	}
 	v, err := s.opts.Runs.Start(r.Context(), req)
 	if err != nil {
 		s.writeAppError(w, err)
 		return
+	}
+	s.createdBy(r, "runs", v.ID)
+	if p := PrincipalOf(r); p.User != nil && v.Run != nil {
+		v.CreatedBy = p.User.Name
 	}
 	writeJSON(w, http.StatusCreated, v)
 }
