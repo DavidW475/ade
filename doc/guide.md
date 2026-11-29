@@ -162,8 +162,24 @@ never shows them again.
 
 ### Updating
 
-Run the install script again (or download the new archive), then restart the daemon; with the
-service, `ade install-service` does both. The database is migrated automatically on start.
+The daemon looks for new releases at start and every 6 hours. When one is available, the
+dashboard shows **Update available** in the header: the dialog names both versions, links the
+release notes and says how many agents are running (they become *interrupted* and can be resumed).
+**Update** downloads the release, verifies its checksum (and its build provenance if `gh` is
+logged in), replaces the binary and restarts the daemon; the dashboard reloads by itself. Only the
+owner and admins can start it.
+
+On the command line:
+
+```sh
+ade update --check     # only look for a new release
+ade update             # update and restart (asks first; --yes skips the question)
+ade update --rollback  # back to the previous binary (ade.previous) and restart
+```
+
+The database is migrated automatically on start. Builds from source (`make build`) never update
+themselves; `update.check: false` in `config.yaml` disables the check and the update. Without the
+self-update: run the install script again (or download the new archive), then `ade restart`.
 
 ## 2. First agent
 

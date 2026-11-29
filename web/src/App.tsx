@@ -5,6 +5,7 @@ import { accounts, fetchHealth, fetchSession } from "./api";
 import { Notice } from "./components/ui";
 import { errorMessage } from "./format";
 import { ApprovalsNavBadge } from "./components/approvals";
+import { UpdateBanner } from "./components/update";
 import { AgentsPage } from "./pages/AgentsPage";
 import { ApprovalsPage } from "./pages/ApprovalsPage";
 import { AutoMergedPage } from "./pages/AutoMergedPage";
@@ -61,6 +62,7 @@ export function App() {
             )}
           </div>
         )}
+        {auth.data && <UpdateBanner />}
         <div className="daemon" title={health.data ? `Schema ${health.data.schema}` : undefined}>
           {health.isError ? (
             <>

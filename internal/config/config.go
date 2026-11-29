@@ -54,7 +54,20 @@ type Config struct {
 	// AutoMerge false switches off auto-merge for all projects, whatever their policy says
 	// (default: allowed, M14).
 	AutoMerge *bool `yaml:"auto_merge"`
+	// Update configures the check for new releases and the self-update (#125).
+	Update Update `yaml:"update"`
 }
+
+// Update configures the self-update.
+type Update struct {
+	// Check false makes no requests to GitHub (default: look for new releases).
+	Check *bool `yaml:"check"`
+	// Prereleases also offers release candidates (-rc.N).
+	Prereleases bool `yaml:"prereleases"`
+}
+
+// CheckEnabled reports whether the daemon looks for new releases.
+func (u Update) CheckEnabled() bool { return u.Check == nil || *u.Check }
 
 // Remote is a second listener with TLS for access from other machines. The local listener
 // (listen, loopback, plain HTTP) stays for the CLI, the hooks and the local browser.

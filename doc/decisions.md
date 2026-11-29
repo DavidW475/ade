@@ -694,3 +694,24 @@ ones as *superseded by ADR-xxx* instead of deleting them.
   branches need a pull before the next PR. The version number follows the CHANGELOG headings, so
   a wrong section heading (e.g. a fix under `Added`) gives a minor instead of a patch.
 
+## ADR-040: Self-update from GitHub releases
+
+- **Context:** updating meant downloading the release, replacing `~/.local/bin/ade` and
+  restarting by hand; users missed new releases, and since ADR-039 releases come with every
+  feature merge (#125).
+- **Decision:** the daemon asks the GitHub API for the latest release at start and every 6 hours
+  (no credentials, no user data, `If-None-Match`; `update.check: false` turns every request off,
+  development builds never ask). `POST /api/update` (owner and admins) or `ade update` download
+  `ade_linux_<arch>.tar.gz` and `checksums.txt` of exactly that release over HTTPS, verify the
+  SHA-256 and, if `gh` is logged in, the build provenance (`gh attestation verify`; a failed
+  verification aborts, without gh only the checksum counts and the dashboard says so). The new
+  binary is unpacked next to the running one, must print the expected version, and replaces it
+  with `rename`; the old one stays as `ade.previous` (`ade update --rollback`). The daemon then
+  restarts: as a service with `systemctl --user --no-block restart ade.service`, otherwise through
+  a detached `ade restart` of the new binary. Development builds (`dev`, `git describe` output,
+  `-dirty`) never update themselves.
+- **Consequences:** the daemon writes its own binary, so its directory must be writable by the
+  user (the default `~/.local/bin` is); otherwise the dashboard explains why the update is not
+  offered. Running sessions and runs become `interrupted` by the restart, as with `ade restart`.
+  The GitHub release and its checksums are the root of trust; the attestation check adds a second
+  one when gh is available.

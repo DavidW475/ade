@@ -61,6 +61,26 @@ export interface AutoMergeState {
   paused: boolean;
 }
 
+/** Self-update (GET /api/update, #125). */
+export interface UpdateStatus {
+  current: string;
+  latest?: string;
+  notes_url?: string;
+  available: boolean;
+  can_update: boolean;
+  reason?: string;
+  checked_at?: string;
+  check_error?: string;
+  state: "idle" | "running" | "restarting" | "failed";
+  phase?: string;
+  target?: string;
+  error?: string;
+  note?: string;
+  may_update: boolean;
+  running_sessions: number;
+  running_runs: number;
+}
+
 export interface Project {
   id: string;
   name: string;
@@ -917,6 +937,8 @@ export const api = {
     request<Member[]>("PUT", `/api/projects/${encodeURIComponent(projectId)}/members/${encodeURIComponent(user)}`, { role }),
   removeMember: (projectId: string, user: string) =>
     request<void>("DELETE", `/api/projects/${encodeURIComponent(projectId)}/members/${encodeURIComponent(user)}`),
+  updateStatus: (refresh = false) => request<UpdateStatus>("GET", `/api/update${refresh ? "?refresh=1" : ""}`),
+  startUpdate: () => request<UpdateStatus>("POST", "/api/update"),
   autoMerge: () => request<AutoMergeState>("GET", "/api/auto-merge"),
   autoMerges: (days = 7, projectId?: string) =>
     request<AutoMergeList>("GET", `/api/auto-merges?days=${days}${projectId ? `&project_id=${encodeURIComponent(projectId)}` : ""}`),

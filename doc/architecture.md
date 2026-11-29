@@ -586,6 +586,7 @@ ade/
 │   ├── factory/             # factory definitions, runner (runs, gates, artifacts, loops)
 │   ├── trigger/             # triggers: GitHub issues (gh), schedule
 │   ├── cron/                # cron expressions
+│   ├── update/              # self-update from GitHub releases
 │   ├── provider/
 │   ├── store/               # SQLite + migrations/
 │   └── config/

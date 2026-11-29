@@ -52,6 +52,7 @@ configuration with a different port and data directory (see
 | `internal/risk/` | Risk assessment of a diff: rules, path classes from `risk` in `project.yaml`, levels (`risk.json`) |
 | `internal/scm/` | SCM providers (GitHub via `gh`, later Azure DevOps): pull requests, issues, comments; detection from the remote URL |
 | `internal/mcpheader/` | Validation of fixed MCP request headers (`mcp.<name>.headers`), shared by config and proxy |
+| `internal/update/` | Self-update: release check against GitHub, download with checksum (and attestation), atomic replacement, rollback |
 | `internal/cron/` | Cron expressions (5 fields) and dates |
 | `web/` | Dashboard (Vite + React + TypeScript, Monaco Diff Editor) |
 | `examples/`, `images/` | Example configurations, factory templates (`examples/factories`, embedded), container images (`images/agent-base`) |

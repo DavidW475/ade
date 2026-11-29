@@ -71,6 +71,14 @@ code { background: var(--code-bg); padding: 0.05rem 0.35rem; border-radius: 4px;
 .brand { display: flex; align-items: center; gap: 0.5rem; font-weight: 700; color: var(--text); }
 .brand:hover { text-decoration: none; }
 .topbar nav { display: flex; gap: 1rem; flex: 1; }
+.updatebanner {
+  font-size: 0.85rem;
+  padding: 0.2rem 0.65rem;
+  border-color: var(--accent);
+  color: var(--accent);
+  white-space: nowrap;
+}
+.updatebanner.bad { border-color: var(--bad); color: var(--bad); }
 .daemon { color: var(--muted); font-size: 0.9rem; display: flex; align-items: center; gap: 0.4rem; white-space: nowrap; }
 
 .content { max-width: 64rem; margin: 0 auto; padding: 1.5rem 1rem 4rem; }

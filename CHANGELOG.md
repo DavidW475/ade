@@ -6,6 +6,14 @@ section of each version as release notes.
 
 ## [Unreleased]
 
+### Added
+
+- **Self-update** (#125, ADR-040): the daemon looks for new releases at start and every 6 hours
+  and the dashboard shows "Update available" in the header. One click downloads the release,
+  verifies its checksum (and the build provenance if `gh` is logged in), replaces the binary and
+  restarts the daemon; the old binary stays as `ade.previous`. On the command line:
+  `ade update [--check] [--yes] [--rollback]`. Configuration: `update.check`, `update.prereleases`.
+
 ## [0.2.0] – 2026-11-29
 
 ### Fixed

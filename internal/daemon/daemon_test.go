@@ -38,7 +38,7 @@ func TestRunServesAndCleansUp(t *testing.T) {
 	cfg := testConfig(t)
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error, 1)
-	go func() { done <- Run(ctx, cfg, "test", slog.New(slog.NewTextHandler(io.Discard, nil))) }()
+	go func() { done <- Run(ctx, cfg, "", "test", slog.New(slog.NewTextHandler(io.Discard, nil))) }()
 
 	c := NewClient(cfg)
 	// Generous: under -race and with parallel packages the start sometimes takes over 5 s in CI.
@@ -96,7 +96,7 @@ func TestRunServesAndCleansUp(t *testing.T) {
 	before, _ := os.ReadFile(cfg.SecretPath())
 	other := *cfg
 	other.Listen = testConfig(t).Listen
-	err = Run(ctx, &other, "test", slog.New(slog.NewTextHandler(io.Discard, nil)))
+	err = Run(ctx, &other, "", "test", slog.New(slog.NewTextHandler(io.Discard, nil)))
 	if !errors.Is(err, ErrAlreadyRunning) {
 		t.Fatalf("second daemon: err = %v, want ErrAlreadyRunning", err)
 	}
@@ -165,7 +165,7 @@ func TestRunRemoteListener(t *testing.T) {
 	cfg.Remote = &config.Remote{Listen: remoteAddr, PublicURL: "https://ade.example.lan:" + port, TLS: config.TLS{SelfSigned: true}}
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error, 1)
-	go func() { done <- Run(ctx, cfg, "test", slog.New(slog.NewTextHandler(io.Discard, nil))) }()
+	go func() { done <- Run(ctx, cfg, "", "test", slog.New(slog.NewTextHandler(io.Discard, nil))) }()
 	defer func() {
 		cancel()
 		if err := <-done; err != nil {

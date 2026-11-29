@@ -34,6 +34,7 @@ Commands:
   stop               stop the daemon (service or background process)
   restart            stop and start the daemon again, e.g. after changing config.yaml
   serve              run the daemon in the foreground
+  update             update ADE to the latest release (--check, --rollback)
   project            manage projects (add, list, remove)
   login, logout      sign in to a remote ADE with an API token (ade login <url>)
   context            switch between the local daemon and remote ADEs
@@ -109,6 +110,8 @@ func run(args []string, stdout, stderr io.Writer) error {
 		return cmdRestart(rest, stdout, stderr)
 	case "serve":
 		return cmdServe(rest, stderr)
+	case "update":
+		return cmdUpdate(rest, stdout, stderr)
 	case "project":
 		return cmdProject(rest, stdout, stderr)
 	case "user":
@@ -171,7 +174,7 @@ func cmdServe(args []string, stderr io.Writer) error {
 	fs := flag.NewFlagSet("serve", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	debug := fs.Bool("debug", false, "verbose logging")
-	cfg, _, err := loadConfig(fs, args)
+	cfg, cfgPath, err := loadConfig(fs, args)
 	if err != nil {
 		return err
 	}
@@ -183,7 +186,7 @@ func cmdServe(args []string, stderr io.Writer) error {
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	return daemon.Run(ctx, cfg, version, log)
+	return daemon.Run(ctx, cfg, cfgPath, version, log)
 }
 
 func cmdStart(args []string, stdout, stderr io.Writer) error {
