@@ -62,11 +62,24 @@ to humans just the same.
 
 ## Releases
 
-Releases are made by the maintainer, through `CHANGELOG.md` (ADR-024): if, after a merge to
-`main`, the top of the file has a version `## [X.Y.Z] – YYYY-MM-DD` (or `## [X.Y.Z-rc.N] – …`
-for a pre-release) that has no tag yet,
-[`auto-release.yml`](.github/workflows/auto-release.yml) sets the tag `vX.Y.Z` on that commit and
-starts [`release.yml`](.github/workflows/release.yml):
+Releases happen automatically from `CHANGELOG.md` (ADR-024, ADR-039). After every merge to
+`main` that leaves entries under `## [Unreleased]`,
+[`auto-release.yml`](.github/workflows/auto-release.yml) turns them into the next version with
+[`scripts/changelog-release.sh`](scripts/changelog-release.sh) and commits that to `main`
+(`chore(release): vX.Y.Z`):
+
+| `[Unreleased]` contains | Next version |
+|---|---|
+| `### Removed` or an entry with `BREAKING` | major (minor before 1.0.0) |
+| `### Added` | minor |
+| anything else (`Fixed`, `Changed`, `Security`, …) | patch |
+
+To merge without a release, put `[skip release]` in the merge commit message or give the pull
+request the label `no-release`; the entries then go out with the next release. A hand-written
+version heading (e.g. a pre-release `## [X.Y.Z-rc.N] – …`) still works and wins.
+
+For the version at the top that has no tag yet, the workflow sets the tag `vX.Y.Z` on that
+commit and starts [`release.yml`](.github/workflows/release.yml):
 
 - **GoReleaser** builds `ade_linux_amd64.tar.gz` and `ade_linux_arm64.tar.gz` (version `vX.Y.Z`
   in the binary), `checksums.txt` and an SPDX SBOM per archive, uploads `install.sh` as well and
@@ -80,7 +93,7 @@ starts [`release.yml`](.github/workflows/release.yml):
 The version is read by [`scripts/changelog-version.sh`](scripts/changelog-version.sh). It checks
 format, date and order; the same check runs in every PR (job "Shell scripts").
 
-Steps:
+Steps for a hand-made version (pre-releases, a specific version):
 
 1. In `CHANGELOG.md`, rename the section `[Unreleased]` to `## [X.Y.Z] – YYYY-MM-DD`, add a new
    empty `[Unreleased]` and extend the comparison links at the end; open a PR to `main`.

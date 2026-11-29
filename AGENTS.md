@@ -73,9 +73,9 @@ New modules follow the structure in [architecture.md](doc/architecture.md#10-rep
 - **Checking the UI:** Under WSL the dashboard can be screenshotted with headless Edge
   (`msedge.exe --headless=new --screenshot=… "http://localhost:<port>/auth/login?ticket=…&next=/path"`,
   ticket via `POST /api/auth/tickets` with the daemon secret).
-- **CHANGELOG:** Add changes under `[Unreleased]`. Add a version heading `## [X.Y.Z] – …` only
-  when the maintainer explicitly asks for it: merging it into `main` publishes a release
-  automatically (ADR-024).
+- **CHANGELOG:** Add every user-visible change under `[Unreleased]` (`### Added`, `### Fixed`, …).
+  Don't write version headings: after the merge `auto-release.yml` cuts the next version from
+  `[Unreleased]` and publishes it (ADR-039; `[skip release]` or the label `no-release` skip it).
 - **Configuration:** Every new YAML field belongs in [`doc/configuration.md`](doc/configuration.md)
   (test `internal/config/reference_test.go`).
 - **Architecture decisions** are appended as a new ADR to `doc/decisions.md`.

@@ -1,9 +1,14 @@
 name: Auto-Release
 
-# Automatic releases from CHANGELOG.md: if, after a merge to main, the top of the CHANGELOG has a
-# version `## [X.Y.Z] – YYYY-MM-DD` without a tag yet, this workflow sets the tag vX.Y.Z on the
-# commit and calls release.yml (binaries, images, attestation).
-# A tag pushed with GITHUB_TOKEN does not start release.yml by itself; hence the direct call.
+# Automatic releases from CHANGELOG.md (ADR-024, ADR-039):
+# 1. If a merge to main leaves entries under `## [Unreleased]`, scripts/changelog-release.sh turns
+#    them into the next version (minor for Added, patch otherwise) and the workflow commits that
+#    to main. `[skip release]` in the commit message or the label `no-release` on the merged pull
+#    request skip this step.
+# 2. If the top of the CHANGELOG then has a version `## [X.Y.Z] – YYYY-MM-DD` without a tag yet,
+#    the workflow sets the tag vX.Y.Z on the commit and calls release.yml (binaries, images,
+#    attestation). A tag or commit pushed with GITHUB_TOKEN starts no workflows by itself; hence
+#    the direct call (and no loop through the release commit).
 # scripts/changelog-version.sh reads the version.
 on:
   push:
@@ -32,6 +37,44 @@ jobs:
       - uses: actions/checkout@v5
         with:
           fetch-depth: 0
+      - name: Cut a version from [Unreleased]
+        id: cut
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MESSAGE: ${{ github.event.head_commit.message }}
+        run: |
+          echo "sha=$GITHUB_SHA" >> "$GITHUB_OUTPUT"
+          if [ "$GITHUB_EVENT_NAME" != push ]; then
+            exit 0
+          fi
+          case $MESSAGE in
+          *"[skip release]"*)
+            echo "[skip release] in the commit message, no new version."
+            exit 0
+            ;;
+          esac
+          labels=$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/pulls" --jq '.[].labels[].name' 2>/dev/null || true)
+          if printf '%s\n' "$labels" | grep -qx no-release; then
+            echo "Pull request has the label no-release, no new version."
+            exit 0
+          fi
+          # Only on the newest main: a later merge releases everything together.
+          git fetch -q origin main
+          if [ "$(git rev-parse origin/main)" != "$GITHUB_SHA" ]; then
+            echo "main moved on, the run for the newer commit releases."
+            exit 0
+          fi
+          version=$(scripts/changelog-release.sh CHANGELOG.md)
+          if [ -z "$version" ]; then
+            echo "No entries under [Unreleased]."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -q -am "chore(release): v$version"
+          git push origin HEAD:main
+          echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          echo "Version $version cut from [Unreleased]." >> "$GITHUB_STEP_SUMMARY"
       - name: Version from CHANGELOG.md
         id: version
         # Assign first: an error in $(…) as an argument of echo would not fail the step.
@@ -42,6 +85,7 @@ jobs:
         id: tag
         env:
           VERSION: ${{ steps.version.outputs.version }}
+          SHA: ${{ steps.cut.outputs.sha }}
           GH_TOKEN: ${{ github.token }}
         run: |
           if [ -z "$VERSION" ]; then
@@ -60,11 +104,11 @@ jobs:
           fi
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git tag -a "$tag" -m "ADE $tag" "$GITHUB_SHA"
+          git tag -a "$tag" -m "ADE $tag" "$SHA"
           git push origin "refs/tags/$tag"
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
           echo "### Release $tag" >> "$GITHUB_STEP_SUMMARY"
-          echo "Tag set on $GITHUB_SHA, release is running." >> "$GITHUB_STEP_SUMMARY"
+          echo "Tag set on $SHA, release is running." >> "$GITHUB_STEP_SUMMARY"
 
   release:
     name: Release

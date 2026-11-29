@@ -676,3 +676,21 @@ ones as *superseded by ADR-xxx* instead of deleting them.
   be set again); a backup of `data_dir` contains both. A resumed session keeps the credentials of
   the user who started it. SCM tokens and per-user budgets follow in separate steps of #142.
 
+## ADR-039: A release for every merge with CHANGELOG entries
+
+- **Context:** with ADR-024 a release needed a version heading the maintainer asked for; new
+  features piled up under `[Unreleased]` and only reached users who built from source. The
+  maintainer wants releases as soon as features land, together with the self-update (#125, #172).
+- **Decision:** `auto-release.yml` runs on every push to `main` that changes `CHANGELOG.md`. If
+  `[Unreleased]` has entries, `scripts/changelog-release.sh` computes the next version (major for
+  `Removed`/`BREAKING`, minor before 1.0.0; minor for `Added`; patch otherwise), rewrites the
+  CHANGELOG (empty `[Unreleased]`, dated heading, compare links) and the workflow commits it to
+  `main` with `GITHUB_TOKEN`; then the ADR-024 path tags it and calls `release.yml`. Only the run
+  for the newest commit on `main` cuts a version (runs are serialized). `[skip release]` in the
+  commit message or the `no-release` label on the pull request skip it. Hand-written version
+  headings keep working (pre-releases).
+- **Consequences:** contributors and agents only write `[Unreleased]` entries. Every feature merge
+  publishes binaries and images; `main` gets bot commits `chore(release): vX.Y.Z`, so local
+  branches need a pull before the next PR. The version number follows the CHANGELOG headings, so
+  a wrong section heading (e.g. a fix under `Added`) gives a minor instead of a patch.
+
