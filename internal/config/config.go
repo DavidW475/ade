@@ -44,6 +44,13 @@ type Config struct {
 	Audit Audit `yaml:"audit"`
 	// Auth configures further login methods of the remote listener (#165).
 	Auth Auth `yaml:"auth"`
+	// Role is all (default: everything in this daemon) or node (this machine runs work for a
+	// hub, M16, ADR-047).
+	Role string `yaml:"role"`
+	// Hub configures the listener nodes connect to (M16, #147; nil: no nodes).
+	Hub *Hub `yaml:"hub"`
+	// Node configures this machine as a node.
+	Node Node `yaml:"node"`
 	// Models maps aliases (e.g. "opus") to a provider and model ID (doc/factory.md#4-models-and-providers).
 	Models map[string]Model `yaml:"models"`
 	// Pricing extends or overrides the built-in prices; the key is a model ID or its prefix
@@ -209,6 +216,48 @@ type Approvals struct {
 	// Timeout is the waiting time for a decision in the dashboard; after that the request
 	// counts as denied.
 	Timeout time.Duration `yaml:"timeout"`
+}
+
+// Roles of a daemon.
+const (
+	RoleAll  = "all"
+	RoleNode = "node"
+)
+
+// Hub is the listener for nodes (TLS with the remote listener's certificate; nodes present
+// client certificates from the hub's node CA).
+type Hub struct {
+	// Listen is the address, e.g. 0.0.0.0:7444.
+	Listen string `yaml:"listen"`
+	// PublicURL is how nodes reach it (default: https://<remote public host>:<port of listen>).
+	PublicURL string `yaml:"public_url"`
+}
+
+// Node configures this machine as a node.
+type Node struct {
+	// Labels are matched by placement (e.g. gpu, big).
+	Labels []string `yaml:"labels"`
+	// MaxSessions limits the agent sessions running here at the same time (0: no limit).
+	MaxSessions int `yaml:"max_sessions"`
+}
+
+// IsNode reports whether this daemon runs as a node.
+func (c *Config) IsNode() bool { return c.Role == RoleNode }
+
+// HubURL returns the URL nodes use for the hub listener.
+func (c *Config) HubURL() string {
+	if c.Hub == nil {
+		return ""
+	}
+	if c.Hub.PublicURL != "" {
+		return strings.TrimSuffix(c.Hub.PublicURL, "/")
+	}
+	if c.Remote == nil {
+		return ""
+	}
+	host, _ := c.Remote.PublicHost()
+	_, port, _ := net.SplitHostPort(c.Hub.Listen)
+	return "https://" + net.JoinHostPort(host, port)
 }
 
 // Auth configures login methods besides passkeys.
@@ -597,6 +646,36 @@ func (c *Config) validate() error {
 		}
 		if c.Remote.Listen == c.Listen {
 			return errors.New("remote.listen must differ from listen")
+		}
+	}
+	switch c.Role {
+	case "", RoleAll, RoleNode:
+	default:
+		return fmt.Errorf("role %q: all or node", c.Role)
+	}
+	if c.Hub != nil {
+		if c.Remote == nil {
+			return errors.New("hub needs the remote listener (remote): nodes use its TLS certificate")
+		}
+		if _, _, err := net.SplitHostPort(c.Hub.Listen); err != nil {
+			return fmt.Errorf("hub.listen %q: host:port expected", c.Hub.Listen)
+		}
+		if c.Hub.Listen == c.Remote.Listen || c.Hub.Listen == c.Listen {
+			return errors.New("hub.listen must differ from listen and remote.listen")
+		}
+		if u := c.Hub.PublicURL; u != "" && !strings.HasPrefix(u, "https://") {
+			return fmt.Errorf("hub.public_url %q: https URL expected", u)
+		}
+		if c.IsNode() {
+			return errors.New("a node can't be a hub (remove hub or role: node)")
+		}
+	}
+	if c.Node.MaxSessions < 0 {
+		return errors.New("node.max_sessions: not negative")
+	}
+	for _, l := range c.Node.Labels {
+		if l == "" || len(l) > 63 || strings.ContainsAny(l, " ,") {
+			return fmt.Errorf("node.labels: %q is not a label", l)
 		}
 	}
 	if c.Auth.OIDC != nil {

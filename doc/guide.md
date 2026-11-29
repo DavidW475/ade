@@ -176,6 +176,26 @@ Checklist before other people use your ADE (threat model: [threat-model.md](thre
 - [ ] **Leaving people:** disable the account (`ade user disable`): sessions, tokens, IDE sessions
       and open terminals end within seconds; remove their project credentials.
 
+### Nodes (multi-host, preview)
+
+A second machine can join your ADE as a **node** ([multi-host.md](multi-host.md)). So far nodes
+connect and report what they offer; running workspaces and agents on them comes next (M16).
+
+```sh
+# on the hub (needs remote): hub: { listen: 0.0.0.0:7444 } in config.yaml, then
+ade node token --name gpu-box          # prints the command for the node (valid once, 15 min)
+# on the new machine
+ade node enroll https://ade.example.lan:7444 --token ade_node_…
+ade serve --role node                  # or: ade install-service --role node
+# on the hub
+ade node list                          # state, online, CPUs, container runtime, labels
+ade node drain gpu-box                 # no new work;  ade node revoke gpu-box: lock it out
+```
+
+The node only connects outwards (no open port), checks the hub against the key in the token and
+authenticates with a client certificate from the hub. `node.labels` and `node.max_sessions` in
+the node's `config.yaml` are reported to the hub.
+
 ### Audit log
 
 **Audit** (top bar, admins) lists who did what: logins and failed logins, users, members, API

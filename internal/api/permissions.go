@@ -134,6 +134,10 @@ var routePerms = map[string]routePerm{
 	"GET /api/auto-merge":              {permLogin, noScope},
 	"GET /api/update":                  {permLogin, noScope},
 	"POST /api/update":                 {permAdmin, noScope},
+	"GET /api/nodes":                   {permAdmin, noScope},
+	"POST /api/nodes/tokens":           {permAdmin, noScope},
+	"POST /api/nodes/{id}/drain":       {permAdmin, noScope},
+	"POST /api/nodes/{id}/revoke":      {permAdmin, noScope},
 
 	// Lists: filtered to the principal's projects in the handler.
 	"GET /api/projects":    {permLogin, noScope},

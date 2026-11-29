@@ -28,6 +28,7 @@ import (
 	"github.com/DavidW475/ade/internal/api"
 	"github.com/DavidW475/ade/internal/apperr"
 	"github.com/DavidW475/ade/internal/approval"
+	"github.com/DavidW475/ade/internal/cluster"
 	"github.com/DavidW475/ade/internal/config"
 	"github.com/DavidW475/ade/internal/credential"
 	"github.com/DavidW475/ade/internal/factory"
@@ -242,6 +243,15 @@ func Run(ctx context.Context, cfg *config.Config, cfgPath, version string, log *
 		}
 	}
 	go cleanupAudit(ctx, st, cfg.Audit.Retention, log)
+	var nodes *cluster.Hub
+	var hsrv *http.Server
+	var hln net.Listener
+	if cfg.Hub != nil {
+		if nodes, hsrv, hln, err = hubServer(cfg, st, version, log); err != nil {
+			_ = ln.Close()
+			return err
+		}
+	}
 	updater := NewUpdater(cfg, version, log)
 	go updater.Run(ctx, update.CheckInterval)
 	restart := newRestarter(cfg, cfgPath, log)
@@ -265,6 +275,8 @@ func Run(ctx context.Context, cfg *config.Config, cfgPath, version string, log *
 		AutoMerge:           autoMergeSettings{cfg: cfg, st: st},
 		Remote:              remote,
 		OIDC:                oidcLogin,
+		Nodes:               nodes,
+		HubURL:              cfg.HubURL(),
 		UsersWithoutSandbox: cfg.Remote != nil && cfg.Remote.UsersWithoutSandbox,
 		Accounts:            accounts,
 		Users:               st,
@@ -292,13 +304,18 @@ func Run(ctx context.Context, cfg *config.Config, cfgPath, version string, log *
 			return err
 		}
 	}
-	errc := make(chan error, 2)
+	errc := make(chan error, 3)
 	go func() { errc <- srv.Serve(ln) }()
 	servers := []*http.Server{srv}
 	if rsrv != nil {
 		servers = append(servers, rsrv)
 		go func() { errc <- rsrv.ServeTLS(rln, "", "") }()
 		log.Info("remote listener running", "listen", cfg.Remote.Listen, "url", cfg.Remote.PublicURL)
+	}
+	if hsrv != nil {
+		servers = append(servers, hsrv)
+		go func() { errc <- hsrv.ServeTLS(hln, "", "") }()
+		log.Info("hub listener for nodes running", "listen", cfg.Hub.Listen, "url", cfg.HubURL())
 	}
 	log.Info("ADE daemon running", "listen", cfg.Listen, "url", cfg.BaseURL(), "version", version)
 
@@ -362,7 +379,8 @@ func cleanupAccounts(ctx context.Context, a *account.Service, log *slog.Logger) 
 }
 
 // remoteServer creates the TLS listener for other machines (remote in config.yaml, ADR-034).
-func remoteServer(cfg *config.Config, h http.Handler, log *slog.Logger) (*http.Server, net.Listener, error) {
+// remoteCert loads (or creates, if self-signed) the remote listener's certificate.
+func remoteCert(cfg *config.Config, log *slog.Logger) (tls.Certificate, error) {
 	var cert tls.Certificate
 	var err error
 	if cfg.Remote.TLS.SelfSigned {
@@ -378,7 +396,15 @@ func remoteServer(cfg *config.Config, h http.Handler, log *slog.Logger) (*http.S
 		}
 	}
 	if err != nil {
-		return nil, nil, fmt.Errorf("remote.tls: %w", err)
+		return cert, fmt.Errorf("remote.tls: %w", err)
+	}
+	return cert, nil
+}
+
+func remoteServer(cfg *config.Config, h http.Handler, log *slog.Logger) (*http.Server, net.Listener, error) {
+	cert, err := remoteCert(cfg, log)
+	if err != nil {
+		return nil, nil, err
 	}
 	ln, err := net.Listen("tcp", cfg.Remote.Listen)
 	if err != nil {

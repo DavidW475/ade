@@ -16,7 +16,7 @@ import (
 )
 
 const installServiceUsage = `Usage:
-  ade install-service [--dry-run] [--config <path>]
+  ade install-service [--dry-run] [--role node] [--config <path>]
 
 Sets up the daemon as a systemd user service (~/.config/systemd/user/ade.service) and starts
 it. Under WSL systemd must be active (systemd=true in /etc/wsl.conf). The service takes over
@@ -39,14 +39,19 @@ func cmdInstallService(args []string, stdout, stderr io.Writer) error {
 	fs.SetOutput(stderr)
 	fs.Usage = func() { _, _ = fmt.Fprint(stderr, installServiceUsage) }
 	dry := fs.Bool("dry-run", false, "only print the unit, change nothing")
+	role := fs.String("role", "", "role of the daemon (all or node; default: role in config.yaml)")
 	cfg, cfgPath, err := loadConfig(fs, args)
 	if err != nil {
 		return err
+	}
+	if *role != "" && *role != config.RoleAll && *role != config.RoleNode {
+		return usageError{"--role: all or node"}
 	}
 	m, err := newServiceManager(cfg, cfgPath)
 	if err != nil {
 		return err
 	}
+	m.Role = *role
 	if *dry {
 		_, _ = fmt.Fprintf(stdout, "# %s\n%s", m.UnitPath(), m.Unit())
 		return nil

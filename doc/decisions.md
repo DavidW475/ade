@@ -851,3 +851,20 @@ ones as *superseded by ADR-xxx* instead of deleting them.
   other nodes need a remote to mirror. A compromised node sees the code and the credentials of
   the sessions placed on it.
 
+## ADR-048: Node listener on its own port, token pins the hub's key
+
+- **Context:** #147 implements enrollment and the node connection of ADR-047. The remote listener
+  serves browsers; asking them for client certificates can bring up certificate selection
+  dialogs, and a node mustn't trust a hub it reached over an untrusted network.
+- **Decision:** nodes connect to a separate listener (`hub.listen`, e.g. `:7444`) with the remote
+  listener's certificate and `VerifyClientCertIfGiven` against the node CA: `POST /node/enroll`
+  needs no certificate (the one-time token authenticates), `GET /node/connect` needs a verified one
+  whose serial is the node's current one. Enrollment tokens are `ade_node_<secret>.<pin>`; the pin
+  (SHA-256 of the hub certificate's public key) lets the node verify the hub before sending the
+  secret and on every later connection (a publicly valid certificate for the hub's name is accepted
+  as well) – no trust on first use. The connection carries JSON control messages (hello with
+  capabilities, welcome, heartbeats) for now.
+- **Consequences:** one more port to open on the hub (only towards the nodes). Replacing the hub's
+  key (not its certificate) needs a re-enrollment of nodes with a self-signed certificate;
+  certificate renewal of nodes over the connection is still to do.
+

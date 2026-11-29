@@ -12,6 +12,7 @@ import (
 	"github.com/DavidW475/ade/internal/account"
 	"github.com/DavidW475/ade/internal/agent"
 	"github.com/DavidW475/ade/internal/approval"
+	"github.com/DavidW475/ade/internal/cluster"
 	"github.com/DavidW475/ade/internal/credential"
 	"github.com/DavidW475/ade/internal/factory"
 	"github.com/DavidW475/ade/internal/gateway"
@@ -58,6 +59,9 @@ type Options struct {
 	// UsersWithoutSandbox lets users who aren't admins run agents, terminals and IDEs outside
 	// the sandbox (remote.users_without_sandbox, #182).
 	UsersWithoutSandbox bool
+	// Nodes is the hub side of multi-host (optional, M16); HubURL is how nodes reach it.
+	Nodes  *cluster.Hub
+	HubURL string
 	// OIDC is the OIDC login of the remote listener (optional, #165).
 	OIDC *account.OIDC
 	// Audit is the audit log (optional; without it nothing is recorded and GET /api/audit is
@@ -147,6 +151,7 @@ func New(opts Options) *Server {
 	s.routesUpdate(mux)
 	s.routesAudit(mux)
 	s.routesOIDC(mux)
+	s.routesNodes(mux)
 	unknown := func(w http.ResponseWriter, _ *http.Request) {
 		writeError(w, http.StatusNotFound, "unknown API path")
 	}

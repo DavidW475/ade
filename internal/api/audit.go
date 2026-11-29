@@ -40,6 +40,9 @@ var auditRoutes = []struct{ route, action string }{
 	{"POST /api/credentials/rotate-key", "credential.rotate_key"},
 	{"POST /api/auto-merge", "automerge.switch"},
 	{"POST /api/update", "daemon.update"},
+	{"POST /api/nodes/tokens", "node.token"},
+	{"POST /api/nodes/{id}/drain", "node.drain"},
+	{"POST /api/nodes/{id}/revoke", "node.revoke"},
 	{"POST /api/projects/{id}/triggers/{name}/pause", "trigger.pause"},
 	{"POST /api/projects/{id}/triggers/{name}/resume", "trigger.resume"},
 	{"PUT /api/projects/{id}/members/{user}", "member.set"},
@@ -76,7 +79,7 @@ var auditObjects = map[string]string{
 	"/api/me/passkeys/": "passkey", "/api/me/sessions/": "session", "/api/me/tokens/": "token",
 	"/api/me/credentials/": "credential", "/api/users/": "user", "/api/projects/": "project",
 	"/api/workspaces/": "workspace", "/api/egress-grants/": "egress_grant", "/api/runs/": "run",
-	"/api/cli-login/": "cli_login", "/api/sessions/": "session",
+	"/api/cli-login/": "cli_login", "/api/sessions/": "session", "/api/nodes/": "node",
 }
 
 var wildcardRE = regexp.MustCompile(`\{([a-z]+)\}`)

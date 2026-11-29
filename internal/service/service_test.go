@@ -163,3 +163,11 @@ func TestActive(t *testing.T) {
 		t.Error("active reported as inactive")
 	}
 }
+
+func TestUnitWithRole(t *testing.T) {
+	m := newTest(t, &fakeSystemctl{})
+	m.Role = "node"
+	if u := m.Unit(); !strings.Contains(u, `serve --config "/home/u/.config/ade/config.yaml" --role "node"`) {
+		t.Errorf("unit without the role:\n%s", u)
+	}
+}
