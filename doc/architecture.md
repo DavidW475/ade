@@ -92,6 +92,14 @@ answer 404. A route without an entry answers 500 and fails `TestEveryRouteHasAPe
 | `store` | SQLite with migrations; events, sessions, runs, approvals. |
 | `config` | Global (`~/.config/ade/config.yaml`) and project configuration (`.ade/`). |
 
+### Multi-host (M16, planned)
+
+The same binary can run as a **hub** (API, dashboard, state, scheduling) and as **nodes**
+(workspaces, sandboxes, agents, IDEs) that dial the hub over an mTLS WebSocket; `--role all`
+stays the single-machine default. The modules `workspace`, `agent`, `sandbox` and `ide` are the
+node side and get local and remote implementations behind interfaces. Design:
+[multi-host.md](multi-host.md), ADR-047.
+
 ### 2.2 Dashboard (`web/`)
 
 Single-page app (React + Vite + TypeScript), embedded into the binary with `go:embed`.

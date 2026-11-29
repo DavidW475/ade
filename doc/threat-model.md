@@ -50,6 +50,9 @@ registries, attacks on the kernel or the container runtime itself (zero-days).
    or a factory step (fetch to `ade/<id>`, merge, push; ADR-005, ADR-013).
 5. **Agent → proxy:** the only gate to the outside; control API only with a token.
 6. **Proxy → internet:** allowlist, no internal targets.
+7. **Hub ↔ node (M16, planned, [multi-host.md](multi-host.md)):** the node dials the hub with an
+   mTLS client certificate; the hub only sends a node the work and the credentials of the
+   workspaces placed on it.
 
 ## 4. Attack paths
 
@@ -145,6 +148,18 @@ registries, attacks on the kernel or the container runtime itself (zero-days).
 | Manipulated release or image | Checksums, SBOM and build provenance (attestation) for binary and images (#97); `install.sh` verifies the checksum | Verifying the attestation is up to the user (`gh attestation verify`) |
 | Manipulated self-update (#125, ADR-040) | Only HTTPS downloads of the release's own assets; SHA-256 from `checksums.txt` of the same release, `gh attestation verify` when gh is logged in; the new binary must run and report the expected version before it replaces the old one atomically; only the owner and admins may start it (`POST /api/update`, host/origin check); development builds never update; `update.check: false` makes no requests | Without gh, a compromised GitHub release (archive and checksums together) is not detected; the update check tells GitHub the daemon's IP address |
 | Known vulnerabilities in dependencies and Go | Toolchain pinned in `go.mod` (`toolchain`); `govulncheck` and `npm audit` on every PR and weekly; few dependencies, no cgo | Published binaries stay vulnerable until the next release |
+
+### 4.8 Hub and nodes (M16, design: [multi-host.md](multi-host.md#9-security), ADR-047)
+
+Planned; the countermeasures are requirements for #147–#151.
+
+| Attack | Countermeasure | Residual risk |
+|---|---|---|
+| Compromised node | Credentials only for the sessions placed on it, in memory, for their duration; no access to other nodes (nodes never connect to each other); every node action recorded in the audit log; certificate revocation; labels keep sensitive projects on dedicated nodes | It reads the code and the credentials of the sessions running on it |
+| Fake node joins | Single-use, short-lived enrollment tokens from an admin; client certificates from a node CA separate from the TLS CA; revocation checked on every connect | A leaked token within its 15 minutes |
+| Fake hub (node talks to an attacker) | The node pins the hub's certificate at join and refuses others | Join over an untrusted network without checking the fingerprint |
+| Network attacker between hub and node | TLS ≥ 1.2 with mTLS; the node listens on no port | – |
+| Node exhausts the hub (events, streams) | Flow control per stream, limits on message size and buffered events | – |
 
 ## 5. Residual risks at a glance
 

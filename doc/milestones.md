@@ -310,6 +310,7 @@ GitHub.
 ## M16 – Multi-host
 
 **Goal:** one hub, several nodes (PCs/servers) that run workspaces, sandboxes and agents.
+Design: [multi-host.md](multi-host.md), ADR-047.
 
 - Design and ADR hub/node (#146); enrollment and mTLS connection (#147)
 - Workspaces, sessions and sandboxes on nodes (#148), IDE through the hub (#149)

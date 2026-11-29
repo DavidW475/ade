@@ -829,3 +829,25 @@ ones as *superseded by ADR-xxx* instead of deleting them.
   repository. Automatic resolution (`on_conflict: resolve`) and `wait_for_merge` are left for
   later.
 
+## ADR-047: Hub and nodes from one binary, outbound mTLS connection
+
+- **Context:** everything runs in one daemon on one machine; workspaces, containers, agent CLIs
+  and IDEs compete for its resources, and other machines can't take over work (M16, #146).
+- **Decision:** `ade serve --role all|hub|node` (default `all`, today's behaviour). The hub keeps
+  API, dashboard, accounts, projects, factory runner, triggers, approvals, scheduling, the store
+  of record and credentials; nodes run workspaces, sandboxes with their egress proxies, agent
+  processes, IDE servers and repository mirrors, with a small local store. The node-side modules
+  (`workspace`, `agent`, `sandbox`, `ide`) are used by the hub through interfaces with a local
+  (in-process) and a remote implementation; `--role all` is "hub + local node". Each node dials
+  the hub (`wss://…/node/connect`, outbound only, behind NAT) with an mTLS client certificate from
+  enrollment and keeps one multiplexed connection: control (heartbeat, capabilities), versioned
+  JSON RPCs, and byte streams for events, terminals and IDEs with flow control. Credentials stay
+  encrypted on the hub and go to a node only for the sessions placed on it, in memory. A node
+  offline makes its runs wait; buffered events are replayed on reconnect. Details:
+  [multi-host.md](multi-host.md).
+- **Consequences:** the in-process calls become an API between hub and node, so they need
+  versioning and must tolerate the node being offline. A workspace stays on its node for its
+  life. Projects that only exist as a local path on the hub only run on the hub's local node;
+  other nodes need a remote to mirror. A compromised node sees the code and the credentials of
+  the sessions placed on it.
+
