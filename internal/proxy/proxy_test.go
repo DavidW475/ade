@@ -13,6 +13,7 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -125,18 +126,26 @@ func proxyClient(ts *httptest.Server) *http.Client {
 	return &http.Client{Transport: &http.Transport{Proxy: http.ProxyURL(u)}, Timeout: 5 * time.Second}
 }
 
-// lastEvent waits briefly for the last event: the proxy records it only after it has copied
-// the response; the client may already have read the body by then.
+// seenEvents is the number of events each test server had at the last lastEvent call.
+var seenEvents sync.Map // *Server → int
+
+// lastEvent waits briefly for a new event since the previous call and returns the newest one:
+// the proxy records forwarded requests only after it has copied the response, so the client
+// may already have read the body by then – returning the newest event right away could return
+// the one of an earlier request.
 func lastEvent(t *testing.T, s *Server) Event {
 	t.Helper()
-	deadline := time.Now().Add(2 * time.Second)
+	seen, _ := seenEvents.Load(s)
+	n, _ := seen.(int)
+	deadline := time.Now().Add(5 * time.Second)
 	for {
 		evs, _, _ := s.events.since(0, 10000)
-		if len(evs) > 0 {
+		if len(evs) > n {
+			seenEvents.Store(s, len(evs))
 			return evs[len(evs)-1]
 		}
 		if time.Now().After(deadline) {
-			t.Fatal("no event")
+			t.Fatal("no new event")
 		}
 		time.Sleep(5 * time.Millisecond)
 	}
@@ -358,9 +367,9 @@ func TestProviderInjectsKey(t *testing.T) {
 	if line != "data: one\n" || time.Since(start) > 250*time.Millisecond {
 		t.Fatalf("first line %q after %s – streaming buffered?", line, time.Since(start))
 	}
-	rest, _ := io.ReadAll(br)
+	rest, err := io.ReadAll(br)
 	if !strings.Contains(string(rest), "data: two") {
-		t.Fatalf("rest %q", rest)
+		t.Fatalf("rest %q after %s, error %v", rest, time.Since(start), err)
 	}
 	g := <-got
 	if g.path != "/v1/messages" || g.query != "beta=true" || g.key != "sk-real" || g.auth != "" || g.host != up.Host {
