@@ -55,12 +55,12 @@ func (g *gitHub) CreatePR(ctx context.Context, r Repo, spec PRSpec) (PR, error) 
 
 // ghPR is the answer of gh pr view --json.
 type ghPR struct {
-	URL               string    `json:"url"`
-	Number            int       `json:"number"`
-	State             string    `json:"state"`
-	Mergeable         string    `json:"mergeable"`
-	MergedAt          time.Time `json:"mergedAt"`
-	MergeCommit       *struct {
+	URL         string    `json:"url"`
+	Number      int       `json:"number"`
+	State       string    `json:"state"`
+	Mergeable   string    `json:"mergeable"`
+	MergedAt    time.Time `json:"mergedAt"`
+	MergeCommit *struct {
 		OID string `json:"oid"`
 	} `json:"mergeCommit"`
 	StatusCheckRollup []struct {
