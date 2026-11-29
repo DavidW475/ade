@@ -12,6 +12,8 @@ section of each version as release notes.
   `.ade/project.yaml` the user who started a run can't approve its gates; admins can approve
   anyway with a confirmation, which is logged.
 
+## [0.4.1] – 2026-11-29
+
 ### Fixed
 
 - **Follow-up instruction shown after the agent's answer**: a fast agent could answer before
@@ -317,7 +319,8 @@ First usable version: let agents work locally under WSL2, review their result an
 - Workspaces can also be created when `workspaces_dir` is on a different file system than the
   repository (#39).
 
-[Unreleased]: https://github.com/DavidW475/ade/compare/v0.4.0...HEAD
+[Unreleased]: https://github.com/DavidW475/ade/compare/v0.4.1...HEAD
+[0.4.1]: https://github.com/DavidW475/ade/compare/v0.4.0...v0.4.1
 [0.4.0]: https://github.com/DavidW475/ade/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/DavidW475/ade/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/DavidW475/ade/compare/v0.1.0...v0.2.0
