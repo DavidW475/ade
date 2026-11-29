@@ -656,6 +656,8 @@ export interface Run {
   pr_mergeable?: "mergeable" | "conflicting" | "unknown";
   pr_checks?: "success" | "failure" | "pending" | "";
   workspace_gone?: boolean;
+  /** Retries of the run (#131), oldest first. */
+  retries?: RunRetry[];
   /** Condition and jump back from the definition per position (like steps). */
   plan?: StepPlan[];
 }
@@ -815,6 +817,16 @@ export interface ResolveResult {
   /** The agent session resolving the conflicts (absent: no conflicts, already delivered). */
   session?: Session;
   workspace?: Workspace;
+}
+
+/** A retry of a failed or canceled run. */
+export interface RunRetry {
+  ts: string;
+  from_step: string;
+  prev_status: string;
+  prev_error?: string;
+  by?: string;
+  added_budget_usd?: number;
 }
 
 /** An entry of the audit log (GET /api/audit, #144). */
@@ -1069,6 +1081,13 @@ export const api = {
   run: (id: string) => request<Run>("GET", `/api/runs/${encodeURIComponent(id)}`),
   startRun: (req: StartRunRequest) => request<Run>("POST", "/api/runs", req),
   cancelRun: (id: string) => request<Run>("POST", `/api/runs/${encodeURIComponent(id)}/cancel`),
+  retryRun: (id: string, req: { from_step?: string; add_budget_usd?: number } = {}) =>
+    request<Run>("POST", `/api/runs/${encodeURIComponent(id)}/retry`, req),
+  runIssueAgain: (projectId: string, trigger: string, issue: number) =>
+    request<Run>(
+      "POST",
+      `/api/projects/${encodeURIComponent(projectId)}/triggers/${encodeURIComponent(trigger)}/issues/${issue}/run`,
+    ),
   artifact: (id: string, name: string, iteration?: number) =>
     requestText(`/api/runs/${encodeURIComponent(id)}/artifacts/${encodeURIComponent(name)}${iteration ? `?iteration=${iteration}` : ""}`),
   triggers: (projectId: string) => request<TriggerView[]>("GET", `/api/projects/${encodeURIComponent(projectId)}/triggers`),

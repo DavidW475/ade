@@ -69,6 +69,8 @@ type Options struct {
 	Workspaces *workspace.Manager
 	Agents     *agent.Manager
 	Gates      Gates
+	// OnRetry runs after a run was retried (e.g. a comment on the triggering issue; optional).
+	OnRetry func(ctx context.Context, run *store.Run, fromStep string)
 	// DataDir takes the artifacts (<DataDir>/runs/<id>/).
 	DataDir string
 	Logger  *slog.Logger
@@ -362,6 +364,8 @@ type View struct {
 	PRChecks    string `json:"pr_checks,omitempty"`
 	// WorkspaceGone: the workspace was discarded.
 	WorkspaceGone bool `json:"workspace_gone,omitempty"`
+	// Retries are the retries of the run (#131), oldest first.
+	Retries []store.RunRetry `json:"retries,omitempty"`
 	// Plan describes condition and jump back from the definition per position (like Steps).
 	Plan []StepPlan `json:"plan"`
 }
@@ -435,6 +439,9 @@ func (r *Runner) view(ctx context.Context, run *store.Run) *View {
 		case errors.Is(err, apperr.ErrNotFound):
 			v.WorkspaceGone = true
 		}
+	}
+	if rs, err := r.opts.Store.ListRunRetries(ctx, run.ID); err == nil && len(rs) > 0 {
+		v.Retries = rs
 	}
 	return v
 }

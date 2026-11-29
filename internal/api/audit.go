@@ -58,6 +58,8 @@ var auditRoutes = []struct{ route, action string }{
 	{"POST /api/sessions/{id}/stop", "agent.stop"},
 	{"POST /api/runs", "run.start"},
 	{"POST /api/runs/{id}/cancel", "run.cancel"},
+	{"POST /api/runs/{id}/retry", "run.retry"},
+	{"POST /api/projects/{id}/triggers/{name}/issues/{issue}/run", "run.start_for_issue"},
 }
 
 // auditActions maps each audited route to its action.

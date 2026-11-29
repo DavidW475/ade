@@ -516,6 +516,9 @@ Or **Runs → Start run** in the dashboard. ADE ships four templates: `feature`,
 steps, their sessions, the artifacts (plan, review, test report) and the open gates. A note you
 add when approving a gate goes to the following roles; denying a gate with `on_deny` sends the
 run back with your reason as feedback.
+If a run fails (e.g. a usage limit in the review), **Retry** on the run page continues it in its
+workspace: only the failed step runs again, or everything from an earlier step you choose
+(`ade run retry <run-id> [--from <step>]`).
 
 Own factories live in `.ade/factories/<name>.yaml` with prompts next to them; a file with the
 name of a template replaces it. Format: [configuration.md](configuration.md#factory-adefactoriesnameyaml)

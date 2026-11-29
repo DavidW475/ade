@@ -22,6 +22,7 @@ import (
 
 const runUsage = `Usage:
   ade run <factory> --task "…" [options]
+  ade run retry <run-id> [--from <step>] [--add-budget <usd>] [--wait]
 
 Starts a run of the factory (.ade/factories/<factory>.yaml in the project or a built-in
 template like feature) and prints the run ID and dashboard link.
@@ -34,6 +35,10 @@ Options:
   --no-sandbox       workspace without sandbox (default: defaults.sandbox)
   --wait             wait until the end and print the progress
   --config PATH      configuration file
+
+ade run retry continues a failed or canceled run in its workspace: it repeats the failed step
+(of a parallel group only the members that didn't finish), or from --from on; done steps and
+approved gates stay. --add-budget raises the run's budget when it is used up.
 `
 
 type inputFlags map[string]string
@@ -50,6 +55,9 @@ func (f inputFlags) Set(v string) error {
 }
 
 func cmdRun(args []string, stdout, stderr io.Writer) error {
+	if len(args) > 0 && args[0] == "retry" {
+		return cmdRunRetry(args[1:], stdout, stderr)
+	}
 	fs := flag.NewFlagSet("run", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	fs.Usage = func() { _, _ = fmt.Fprint(stderr, runUsage) }
@@ -173,4 +181,50 @@ func waitRun(c *daemon.Client, id string, stdout io.Writer) error {
 		}
 		time.Sleep(2 * time.Second)
 	}
+}
+
+// cmdRunRetry is ade run retry <run-id> (#131).
+func cmdRunRetry(args []string, stdout, stderr io.Writer) error {
+	fs := flag.NewFlagSet("run retry", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	fs.Usage = func() { _, _ = fmt.Fprint(stderr, runUsage) }
+	from := fs.String("from", "", "repeat from this step")
+	addBudget := fs.Float64("add-budget", 0, "raise the run's budget by this amount (USD)")
+	wait := fs.Bool("wait", false, "wait until the end")
+	var id string
+	if len(args) > 0 && !strings.HasPrefix(args[0], "-") {
+		id, args = args[0], args[1:]
+	}
+	cfg, cfgPath, err := loadConfig(fs, args, true)
+	if err != nil {
+		return err
+	}
+	if id == "" && fs.NArg() == 1 {
+		id = fs.Arg(0)
+	} else if fs.NArg() > 0 {
+		return usageError{fmt.Sprintf("unexpected arguments: %v", fs.Args())}
+	}
+	if id == "" {
+		return usageError{"ade run retry <run-id> [--from <step>]"}
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	if _, _, err := daemon.EnsureRunning(ctx, cfg, cfgPath); err != nil {
+		return err
+	}
+	c := daemon.NewClient(cfg)
+	var v factory.View
+	if err := c.Do(ctx, http.MethodPost, "/api/runs/"+url.PathEscape(id)+"/retry",
+		factory.RetryRequest{FromStep: *from, AddBudgetUSD: *addBudget}, &v); err != nil {
+		return err
+	}
+	step := ""
+	if n := len(v.Retries); n > 0 {
+		step = v.Retries[n-1].FromStep
+	}
+	_, _ = fmt.Fprintf(stdout, "run %s continues from step %s\n  %s/runs/%s\n", v.ID, step, cfg.BaseURL(), v.ID)
+	if !*wait {
+		return nil
+	}
+	return waitRun(c, v.ID, stdout)
 }
