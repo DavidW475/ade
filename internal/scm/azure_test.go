@@ -34,9 +34,9 @@ func TestParseAzureRemote(t *testing.T) {
 		{"git@ssh.dev.azure.com:org/proj/repo", azureRepo{}, false},
 		{"/tmp/x.git", azureRepo{}, false},
 	} {
-		got, ok := ParseAzureRemote(c.in)
+		got, ok := parseAzureRemote(c.in)
 		if got != c.want || ok != c.ok {
-			t.Errorf("ParseAzureRemote(%q) = %+v, %v; want %+v, %v", c.in, got, ok, c.want, c.ok)
+			t.Errorf("parseAzureRemote(%q) = %+v, %v; want %+v, %v", c.in, got, ok, c.want, c.ok)
 		}
 	}
 }

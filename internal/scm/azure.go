@@ -60,13 +60,13 @@ func (r azureRepo) repoAPI(path string, query url.Values) string {
 	return r.api("git/repositories/"+url.PathEscape(r.Repo)+path, query)
 }
 
-// ParseAzureRemote parses an Azure DevOps remote URL:
+// parseAzureRemote parses an Azure DevOps remote URL:
 //
 //	https://dev.azure.com/{org}/{project}/_git/{repo}   (also https://{org}@dev.azure.com/…)
 //	git@ssh.dev.azure.com:v3/{org}/{project}/{repo}
 //	https://{org}.visualstudio.com/[DefaultCollection/]{project}/_git/{repo}
 //	https://{server}/{collection}/{project}/_git/{repo}  (Azure DevOps Server)
-func ParseAzureRemote(raw string) (azureRepo, bool) {
+func parseAzureRemote(raw string) (azureRepo, bool) {
 	host, path, ok := ParseRemote(raw)
 	if !ok {
 		return azureRepo{}, false
@@ -294,7 +294,7 @@ func (a *azure) Comment(context.Context, Repo, int, string) error {
 
 // repo parses the repository from the remote URL.
 func (a *azure) repo(r Repo) (azureRepo, error) {
-	ar, ok := ParseAzureRemote(r.URL)
+	ar, ok := parseAzureRemote(r.URL)
 	if !ok {
 		return azureRepo{}, apperr.Invalid("remote %q is not an Azure DevOps repository URL (…/{project}/_git/{repo})", r.URL)
 	}
