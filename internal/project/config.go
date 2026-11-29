@@ -53,6 +53,19 @@ type Config struct {
 	Checks []Check `yaml:"checks" json:"checks,omitempty"`
 	// ChecksRequired: a factory with action: pull_request must have a gate: checks.
 	ChecksRequired bool `yaml:"checks_required" json:"checks_required,omitempty"`
+	// Delivery configures what happens after delivery (#128).
+	Delivery *Delivery `yaml:"delivery" json:"delivery,omitempty"`
+}
+
+// Delivery configures the follow-up of delivered workspaces.
+type Delivery struct {
+	// DiscardAfterMerge discards a workspace once its pull request is merged.
+	DiscardAfterMerge bool `yaml:"discard_after_merge" json:"discard_after_merge,omitempty"`
+}
+
+// DiscardAfterMerge reports whether workspaces are discarded after the merge of their PR.
+func (c *Config) DiscardAfterMerge() bool {
+	return c != nil && c.Delivery != nil && c.Delivery.DiscardAfterMerge
 }
 
 // Check is a quality command of the project.

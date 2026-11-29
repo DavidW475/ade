@@ -6,7 +6,7 @@ import { SessionTable, StartAgent } from "../components/agents";
 import { SandboxBadge, SandboxToggle } from "../components/sandbox";
 import { sandboxDefault, useSandboxInfo } from "../sandbox";
 import { useSessions } from "../sessions";
-import { LineStats, Notice, WorkspaceStatusBadge } from "../components/ui";
+import { LineStats, Notice, PRStateBadge, WorkspaceStatusBadge } from "../components/ui";
 import { errorMessage, formatTime, formatUSD, shortCommit } from "../format";
 import { MonthlyBudget, UsageAmount } from "../components/usage";
 import { useUsage } from "../hooks/useUsage";
@@ -172,7 +172,7 @@ function WorkspaceTable({ workspaces, projectId }: { workspaces: Workspace[]; pr
                 </Link>
               </td>
               <td>
-                <WorkspaceStatusBadge status={w.status} /> <SandboxBadge workspace={w} />
+                <WorkspaceStatusBadge status={w.status} /> <SandboxBadge workspace={w} /> <PRStateBadge pr={w} />
               </td>
               <td className="mono muted">
                 {w.base_branch} @ {shortCommit(w.base_commit)}

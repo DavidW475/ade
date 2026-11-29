@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/DavidW475/ade/internal/apperr"
 )
@@ -179,5 +180,53 @@ func TestProjectsAndWorkspaces(t *testing.T) {
 	}
 	if err := s.DeleteProject(ctx, "p1"); !errors.Is(err, apperr.ErrNotFound) {
 		t.Errorf("second delete: err = %v", err)
+	}
+}
+
+func TestWorkspacePRState(t *testing.T) {
+	ctx := context.Background()
+	st, err := Open(ctx, filepath.Join(t.TempDir(), "ade.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = st.Close() }()
+	p := &Project{ID: "p1", Name: "p", RepoPath: t.TempDir(), DefaultBranch: "main"}
+	if err := st.CreateProject(ctx, p); err != nil {
+		t.Fatal(err)
+	}
+	w := &Workspace{ID: "w1", ProjectID: "p1", Path: "/x", Branch: "ade/w1", BaseBranch: "main", Status: WorkspaceReady}
+	if err := st.CreateWorkspace(ctx, w); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.UpdateWorkspace(ctx, "w1", WorkspaceUpdate{PRURL: Ptr("https://github.com/o/r/pull/1")}); err != nil {
+		t.Fatal(err)
+	}
+	if open, _ := st.ListOpenPRWorkspaces(ctx); len(open) != 1 {
+		t.Fatalf("open PRs %d", len(open))
+	}
+	if err := st.UpdateWorkspace(ctx, "w1", WorkspaceUpdate{PR: &PRStatus{State: "open", Mergeable: "conflicting", Checks: "failure"}}); err != nil {
+		t.Fatal(err)
+	}
+	got, _ := st.GetWorkspace(ctx, "w1")
+	if got.PRState != "open" || got.PRMergeable != "conflicting" || got.PRChecks != "failure" || got.PRCheckedAt == nil || got.MergedAt != nil {
+		t.Fatalf("PR state %+v", got)
+	}
+	at := time.Date(2026, 11, 29, 10, 0, 0, 0, time.UTC)
+	if err := st.UpdateWorkspace(ctx, "w1", WorkspaceUpdate{PR: &PRStatus{State: "merged", Mergeable: "unknown"}, MergedAt: &at}); err != nil {
+		t.Fatal(err)
+	}
+	got, _ = st.GetWorkspace(ctx, "w1")
+	if got.PRState != "merged" || got.MergedAt == nil || !got.MergedAt.Equal(at) {
+		t.Fatalf("merged %+v", got)
+	}
+	if open, _ := st.ListOpenPRWorkspaces(ctx); len(open) != 0 {
+		t.Fatalf("merged PR still open")
+	}
+	// A local merge still sets merged_at to now.
+	if err := st.UpdateWorkspace(ctx, "w1", WorkspaceUpdate{MergeCommit: Ptr("abc")}); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ = st.GetWorkspace(ctx, "w1"); got.MergedAt == nil || got.MergedAt.Equal(at) {
+		t.Fatalf("local merge %+v", got.MergedAt)
 	}
 }

@@ -197,6 +197,12 @@ Then decide:
 | **Feedback** | A new session in the same workspace implements your comment; its result is another commit on the branch. |
 | **Discard** | Stops the sessions and removes workspace, branch `ade/<id>`, container and data. A pushed branch and its PR stay. |
 
+After "Create PR" ADE polls the pull request every two minutes at the provider and shows its
+state on the workspace, the project page and the run: **open**, **conflicts**, **checks
+failing**, **checks running**, **merged** or **closed** ("refresh" checks right away). A merged PR
+marks the workspace as delivered; with `delivery: { discard_after_merge: true }` in
+`.ade/project.yaml` ADE discards it then.
+
 Merge and PR wait until no agent is working in the workspace. Agents themselves never push:
 publishing is always a step of the daemon that you trigger.
 

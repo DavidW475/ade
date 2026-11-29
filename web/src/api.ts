@@ -54,6 +54,11 @@ export interface Workspace {
   merge_commit?: string;
   merged_at?: string;
   pr_url?: string;
+  /** State of the pull request at the provider (#128). */
+  pr_state?: "open" | "merged" | "closed";
+  pr_mergeable?: "mergeable" | "conflicting" | "unknown";
+  pr_checks?: "success" | "failure" | "pending" | "";
+  pr_checked_at?: string;
   /** Agent, setup and IDE run in the workspace's Docker container. */
   sandbox: boolean;
   sandbox_image?: string;
@@ -565,6 +570,10 @@ export interface Run {
   closes?: number;
   artifacts: { name: string; step: string; role: string; size: number; iterations?: number[] }[];
   pr_url?: string;
+  /** State of the pull request at the provider (#128). */
+  pr_state?: "open" | "merged" | "closed";
+  pr_mergeable?: "mergeable" | "conflicting" | "unknown";
+  pr_checks?: "success" | "failure" | "pending" | "";
   workspace_gone?: boolean;
   /** Condition and jump back from the definition per position (like steps). */
   plan?: StepPlan[];
@@ -715,6 +724,7 @@ export const api = {
     request<WorkspaceEgress>("GET", `/api/workspaces/${encodeURIComponent(id)}/egress${blockedOnly ? "?blocked=1" : ""}`),
   workspace: (id: string) => request<Workspace>("GET", `/api/workspaces/${encodeURIComponent(id)}`),
   deleteWorkspace: (id: string) => request<void>("DELETE", `/api/workspaces/${encodeURIComponent(id)}`),
+  refreshPR: (id: string) => request<Workspace>("POST", `/api/workspaces/${encodeURIComponent(id)}/pr/refresh`),
   risk: (id: string) => request<RiskAssessment>("GET", `/api/workspaces/${encodeURIComponent(id)}/risk`),
   diff: (id: string, patch = true) =>
     request<Diff>("GET", `/api/workspaces/${encodeURIComponent(id)}/diff${patch ? "" : "?patch=false"}`),

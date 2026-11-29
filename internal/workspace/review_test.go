@@ -13,6 +13,7 @@ import (
 	"strings"
 	"syscall"
 	"testing"
+	"time"
 
 	"github.com/DavidW475/ade/internal/apperr"
 	"github.com/DavidW475/ade/internal/git"
@@ -461,5 +462,85 @@ func TestPullRequestAzureDevOps(t *testing.T) {
 	}
 	if head := gitRun(t, remote, "rev-parse", w.Branch); head != ws.HeadCommit {
 		t.Errorf("pushed branch = %s, want %s", head, ws.HeadCommit)
+	}
+}
+
+func TestRefreshPR(t *testing.T) {
+	e := setup(t, "")
+	ctx := context.Background()
+	remote := filepath.Join(t.TempDir(), "remote.git")
+	gitRun(t, e.repo, "init", "-q", "--bare", remote)
+	gitRun(t, e.repo, "remote", "add", "origin", remote)
+	state := filepath.Join(t.TempDir(), "state.json")
+	writeFile(t, state, `{"url":"https://github.com/o/r/pull/7","number":7,"state":"OPEN","mergeable":"CONFLICTING","statusCheckRollup":[{"status":"COMPLETED","conclusion":"FAILURE"}]}`)
+	gh, _ := fakeGH(t, `case "$1 $2" in
+"pr create") cat > /dev/null; echo https://github.com/o/r/pull/7 ;;
+"pr view") cat `+state+` || exit 1 ;;
+esac
+`)
+	e.m.SetGitHubCLI(gh)
+	w := e.create()
+	writeFile(t, filepath.Join(w.Path, "new.txt"), "new\n")
+	got, err := e.m.PullRequest(ctx, w.ID, PRRequest{Title: "T", Body: "B"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.PRState != "open" {
+		t.Fatalf("after creation %+v", got)
+	}
+
+	e.m.PollPRs(ctx)
+	got, _ = e.m.Get(ctx, w.ID)
+	if got.PRState != "open" || got.PRMergeable != "conflicting" || got.PRChecks != "failure" || got.PRCheckedAt == nil || got.MergedAt != nil {
+		t.Fatalf("polled %+v", got)
+	}
+
+	// gh fails: the state stays.
+	if err := os.Remove(state); err != nil {
+		t.Fatal(err)
+	}
+	e.m.PollPRs(ctx)
+	if got2, _ := e.m.Get(ctx, w.ID); got2.PRMergeable != "conflicting" {
+		t.Fatalf("state changed on error %+v", got2)
+	}
+
+	writeFile(t, state, `{"url":"https://github.com/o/r/pull/7","number":7,"state":"MERGED","mergeable":"UNKNOWN","mergedAt":"2026-11-29T10:00:00Z","statusCheckRollup":[]}`)
+	got, err = e.m.RefreshPR(ctx, w.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.PRState != "merged" || got.MergedAt == nil || got.MergedAt.Format(time.RFC3339) != "2026-11-29T10:00:00Z" {
+		t.Fatalf("merged %+v", got)
+	}
+	if open, _ := e.store.ListOpenPRWorkspaces(ctx); len(open) != 0 {
+		t.Fatal("merged PR is still polled")
+	}
+	if _, err := e.m.RefreshPR(ctx, e.create().ID); !errors.Is(err, apperr.ErrInvalid) {
+		t.Fatalf("without PR: %v", err)
+	}
+}
+
+func TestDiscardAfterMerge(t *testing.T) {
+	e := setup(t, "delivery: { discard_after_merge: true }\n")
+	ctx := context.Background()
+	remote := filepath.Join(t.TempDir(), "remote.git")
+	gitRun(t, e.repo, "init", "-q", "--bare", remote)
+	gitRun(t, e.repo, "remote", "add", "origin", remote)
+	gh, _ := fakeGH(t, `case "$1 $2" in
+"pr create") cat > /dev/null; echo https://github.com/o/r/pull/8 ;;
+"pr view") echo '{"url":"https://github.com/o/r/pull/8","state":"MERGED","mergeable":"UNKNOWN"}' ;;
+esac
+`)
+	e.m.SetGitHubCLI(gh)
+	w := e.create()
+	writeFile(t, filepath.Join(w.Path, "new.txt"), "new\n")
+	if _, err := e.m.PullRequest(ctx, w.ID, PRRequest{Title: "T", Body: "B"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.m.RefreshPR(ctx, w.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.m.Get(ctx, w.ID); !errors.Is(err, apperr.ErrNotFound) {
+		t.Fatalf("workspace not discarded: %v", err)
 	}
 }

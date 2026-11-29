@@ -402,7 +402,7 @@ func (m *Manager) PullRequest(ctx context.Context, id string, req PRRequest) (*s
 		return nil, err
 	}
 	url := pr.URL
-	if err := m.store.UpdateWorkspace(ctx, id, store.WorkspaceUpdate{PRURL: &url}); err != nil {
+	if err := m.store.UpdateWorkspace(ctx, id, store.WorkspaceUpdate{PRURL: &url, PR: &store.PRStatus{State: "open", Mergeable: "unknown"}}); err != nil {
 		return nil, err
 	}
 	m.log.Info("pull request created", "id", id, "url", url)

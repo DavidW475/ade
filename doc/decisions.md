@@ -557,3 +557,16 @@ ones as *superseded by ADR-xxx* instead of deleting them.
   fingerprint covers paths, status and patches; binary content changes without a size change are
   not detected.
 
+## ADR-032: Pull request state by polling the provider
+
+- **Context:** after creating a PR, ADE didn't know whether it was merged, got conflicts or red
+  CI (#128). Auto-merge (M14) needs the PR's checks and mergeability.
+- **Decision:** the workspace manager polls the PRs it created and that are neither merged nor
+  closed every 2 minutes through the SCM provider (`GetPR`), like the triggers poll issues: no
+  webhook, ADE isn't reachable from outside. The state (`pr_state`, `pr_mergeable`, `pr_checks`,
+  `pr_checked_at`) is stored on the workspace; errors leave it unchanged. A merge at the provider
+  sets `merged_at`; `delivery.discard_after_merge` discards the workspace.
+- **Consequences:** the state can be up to 2 minutes old ("refresh" reads it right away). Each
+  open PR costs one provider call per interval. With `discard_after_merge` the run no longer shows
+  the PR state, only that the workspace is gone.
+
