@@ -96,6 +96,7 @@ allows anything.
 | `checks[].run` | string | – | Shell command, run by `gate: checks` in the workspace (in the sandbox container for sandbox workspaces). Exit code 0 = passed. |
 | `checks[].timeout` | duration | `15m` | Time limit of the command (at most `2h`); exceeding it counts as failed. |
 | `checks_required` | bool | `false` | Every factory with `action: pull_request` needs a `gate: checks` step. Triggered runs require it anyway as soon as the project has `checks`. |
+| `delivery.discard_after_merge` | bool | `false` | Discard a workspace (clone, container, branch `ade/<id>`) as soon as its pull request is merged at the provider. |
 | `triggers[].name` | string | – | Unique name of the trigger (lowercase letters, digits, `-`, `_`). |
 | `triggers[].factory` | string | – | Factory the trigger starts. |
 | `triggers[].inputs` | map | – | Fixed inputs of the run. With `github_issues`, `task` comes from the issue. |

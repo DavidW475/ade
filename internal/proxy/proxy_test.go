@@ -349,6 +349,9 @@ func TestProviderInjectsKey(t *testing.T) {
 	if resp.StatusCode != http.StatusForbidden {
 		t.Fatalf("without key: status %d", resp.StatusCode)
 	}
+	if ev := lastEvent(t, s); ev.Allowed {
+		t.Fatalf("event without key %+v", ev)
+	}
 
 	if err := s.SetPolicy(Policy{Secrets: map[string]string{"anthropic": "sk-real"}}); err != nil {
 		t.Fatal(err)
@@ -639,6 +642,9 @@ func TestMCPForwardsWithToken(t *testing.T) {
 	_ = resp.Body.Close()
 	if resp.StatusCode != http.StatusNotFound {
 		t.Fatalf("unknown server: status %d", resp.StatusCode)
+	}
+	if ev := lastEvent(t, s); ev.Allowed || ev.Status != http.StatusNotFound {
+		t.Fatalf("event of the unknown server %+v", ev)
 	}
 
 	if err := s.SetPolicy(Policy{MCP: map[string]MCPServer{"github": {URL: upstream.URL + "/mcp/", Token: "ghp-real"}}}); err != nil {

@@ -5,7 +5,7 @@ import { ApprovalCard } from "../components/approvals";
 import { ArtifactVersions, ArtifactView, PlanNote, Pipeline, RunStatusBadge, RunTrigger, StepStatusBadge } from "../components/runs";
 import { runTitle } from "../runs";
 import { SandboxBadge } from "../components/sandbox";
-import { Notice } from "../components/ui";
+import { Notice, PRStateBadge } from "../components/ui";
 import { errorMessage, formatDuration, formatTime, formatUSD } from "../format";
 
 /** Compact time limit: 2 h, 1 h 30 min, 45 min. */
@@ -60,11 +60,15 @@ export function RunPage() {
         </Notice>
       )}
       {r.status === "done" && r.pr_url && (
-        <Notice tone="info" title="Done">
+        <Notice
+          tone={r.pr_state === "merged" ? "info" : r.pr_state === "closed" || r.pr_mergeable === "conflicting" ? "warn" : "info"}
+          title={r.pr_state === "merged" ? "Done – merged" : r.pr_state === "closed" ? "Done – closed without merge" : "Done – PR open, waiting for merge"}
+        >
           Pull request:{" "}
           <a href={r.pr_url} target="_blank" rel="noreferrer">
             {r.pr_url}
-          </a>
+          </a>{" "}
+          <PRStateBadge pr={r} />
         </Notice>
       )}
 
@@ -115,7 +119,8 @@ export function RunPage() {
             <dd>
               <a href={r.pr_url} target="_blank" rel="noreferrer">
                 {r.pr_url}
-              </a>
+              </a>{" "}
+              <PRStateBadge pr={r} />
             </dd>
           </>
         )}

@@ -41,6 +41,12 @@ type Workspace struct {
 	MergedAt    *time.Time `json:"merged_at,omitempty"`
 	// PRURL is the pull request after “Create PR”.
 	PRURL string `json:"pr_url,omitempty"`
+	// PR state from the provider (#128): PRState open, merged or closed; PRMergeable
+	// mergeable, conflicting or unknown; PRChecks success, failure, pending or empty.
+	PRState     string     `json:"pr_state,omitempty"`
+	PRMergeable string     `json:"pr_mergeable,omitempty"`
+	PRChecks    string     `json:"pr_checks,omitempty"`
+	PRCheckedAt *time.Time `json:"pr_checked_at,omitempty"`
 
 	// Sandbox: agent, setup and IDE run in the workspace's Docker container (M5).
 	Sandbox bool `json:"sandbox"`
@@ -49,19 +55,21 @@ type Workspace struct {
 }
 
 const workspaceCols = `id, project_id, path, branch, base_branch, base_commit, status, error, setup_log, created_at, updated_at,
-	head_commit, collected_at, merge_commit, merged_at, pr_url, sandbox, sandbox_image`
+	head_commit, collected_at, merge_commit, merged_at, pr_url, sandbox, sandbox_image,
+	pr_state, pr_mergeable, pr_checks, pr_checked_at`
 
 func scanWorkspace(row interface{ Scan(...any) error }) (*Workspace, error) {
 	var w Workspace
 	var created, updated string
-	var collected, merged sql.NullString
+	var collected, merged, prChecked sql.NullString
 	if err := row.Scan(&w.ID, &w.ProjectID, &w.Path, &w.Branch, &w.BaseBranch, &w.BaseCommit,
 		&w.Status, &w.Error, &w.SetupLog, &created, &updated,
-		&w.HeadCommit, &collected, &w.MergeCommit, &merged, &w.PRURL, &w.Sandbox, &w.SandboxImage); err != nil {
+		&w.HeadCommit, &collected, &w.MergeCommit, &merged, &w.PRURL, &w.Sandbox, &w.SandboxImage,
+		&w.PRState, &w.PRMergeable, &w.PRChecks, &prChecked); err != nil {
 		return nil, err
 	}
 	w.CreatedAt, w.UpdatedAt = parseTime(created), parseTime(updated)
-	w.CollectedAt, w.MergedAt = nullTime(collected), nullTime(merged)
+	w.CollectedAt, w.MergedAt, w.PRCheckedAt = nullTime(collected), nullTime(merged), nullTime(prChecked)
 	return &w, nil
 }
 
@@ -130,6 +138,15 @@ type WorkspaceUpdate struct {
 	// MergeCommit also sets merged_at to now.
 	MergeCommit *string
 	PRURL       *string
+	// PR sets the PR state fields and pr_checked_at to now.
+	PR *PRStatus
+	// MergedAt sets merged_at (merge of the PR at the provider).
+	MergedAt *time.Time
+}
+
+// PRStatus is the state of a workspace's pull request at the provider.
+type PRStatus struct {
+	State, Mergeable, Checks string
 }
 
 // UpdateWorkspace changes the set fields.
@@ -142,10 +159,16 @@ func (s *Store) UpdateWorkspace(ctx context.Context, id string, u WorkspaceUpdat
 		head_commit  = COALESCE(?5, head_commit),
 		collected_at = CASE WHEN ?5 IS NULL THEN collected_at ELSE strftime('%Y-%m-%dT%H:%M:%SZ', 'now') END,
 		merge_commit = COALESCE(?6, merge_commit),
-		merged_at    = CASE WHEN ?6 IS NULL THEN merged_at ELSE strftime('%Y-%m-%dT%H:%M:%SZ', 'now') END,
+		merged_at    = CASE WHEN ?6 IS NOT NULL THEN strftime('%Y-%m-%dT%H:%M:%SZ', 'now') ELSE COALESCE(?12, merged_at) END,
 		pr_url       = COALESCE(?7, pr_url),
+		pr_state     = COALESCE(?9, pr_state),
+		pr_mergeable = COALESCE(?10, pr_mergeable),
+		pr_checks    = COALESCE(?11, pr_checks),
+		pr_checked_at = CASE WHEN ?9 IS NULL THEN pr_checked_at ELSE strftime('%Y-%m-%dT%H:%M:%SZ', 'now') END,
 		updated_at   = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')
-		WHERE id = ?8`, u.BaseCommit, u.Status, u.Error, u.SetupLog, u.HeadCommit, u.MergeCommit, u.PRURL, id)
+		WHERE id = ?8`, u.BaseCommit, u.Status, u.Error, u.SetupLog, u.HeadCommit, u.MergeCommit, u.PRURL, id,
+		prField(u.PR, func(p *PRStatus) string { return p.State }), prField(u.PR, func(p *PRStatus) string { return p.Mergeable }),
+		prField(u.PR, func(p *PRStatus) string { return p.Checks }), timeArg(u.MergedAt))
 	if err != nil {
 		return err
 	}
@@ -153,6 +176,39 @@ func (s *Store) UpdateWorkspace(ctx context.Context, id string, u WorkspaceUpdat
 		return apperr.NotFound("workspace %s not found", id)
 	}
 	return nil
+}
+
+func prField(p *PRStatus, f func(*PRStatus) string) any {
+	if p == nil {
+		return nil
+	}
+	return f(p)
+}
+
+func timeArg(t *time.Time) any {
+	if t == nil {
+		return nil
+	}
+	return t.UTC().Format("2006-01-02T15:04:05Z")
+}
+
+// ListOpenPRWorkspaces returns the workspaces with a pull request that is not merged or closed.
+func (s *Store) ListOpenPRWorkspaces(ctx context.Context) ([]*Workspace, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT `+workspaceCols+` FROM workspaces
+		WHERE pr_url != '' AND pr_state NOT IN ('merged', 'closed') ORDER BY created_at, id`)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	out := []*Workspace{}
+	for rows.Next() {
+		w, err := scanWorkspace(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, w)
+	}
+	return out, rows.Err()
 }
 
 // DeleteWorkspace deletes a workspace record.

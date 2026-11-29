@@ -8,6 +8,11 @@ section of each version as release notes.
 
 ### Added
 
+- **Pull request state** (#128, ADR-032): ADE polls the PRs it created every 2 minutes through the
+  provider and shows open / conflicts / checks failing / merged / closed on the workspace, the
+  project page and the run ("Done – merged"); "refresh" checks right away
+  (`POST /api/workspaces/{id}/pr/refresh`). A merged PR marks the workspace as delivered;
+  `delivery.discard_after_merge` discards it.
 - **Checks gate** (#130, ADR-031): `checks` in `project.yaml` (e.g. `make test`, `make lint`) and the
   factory step `gate: checks` – the daemon runs the commands in the workspace (in the sandbox
   container), stores `checks.json`, jumps back with `on_fail` and only creates the pull request

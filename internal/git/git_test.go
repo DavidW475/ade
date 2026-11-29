@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 // NewTestRepo creates a repository with one commit on main.
@@ -216,4 +217,29 @@ func keys(m map[string]FileChange) []string {
 		out = append(out, k)
 	}
 	return out
+}
+
+// The temporary index keeps the modification time of the original: otherwise git can't tell
+// "racily clean" entries (changed in the same second as the index was written, same size) and
+// the diff contains the old blob.
+func TestTempIndexKeepsModTime(t *testing.T) {
+	ctx := context.Background()
+	repo := newTestRepo(t)
+	idx := filepath.Join(repo, ".git", "index")
+	old := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
+	if err := os.Chtimes(idx, old, old); err != nil {
+		t.Fatal(err)
+	}
+	tmp, cleanup, err := tempIndex(ctx, Local(repo))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer cleanup()
+	info, err := os.Stat(tmp)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !info.ModTime().Equal(old) {
+		t.Fatalf("mtime of the copy %s, want %s", info.ModTime(), old)
+	}
 }

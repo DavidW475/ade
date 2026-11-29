@@ -37,6 +37,21 @@ export function RiskBadge({ risk }: { risk: RiskAssessment }) {
   );
 }
 
+/** State of a pull request at the provider: open / conflicts / checks failing / merged / closed. */
+export function PRStateBadge({
+  pr,
+}: {
+  pr: { pr_state?: string; pr_mergeable?: string; pr_checks?: string };
+}) {
+  if (!pr.pr_state) return null;
+  if (pr.pr_state === "merged") return <Badge tone="ok">merged</Badge>;
+  if (pr.pr_state === "closed") return <Badge tone="neutral">closed</Badge>;
+  if (pr.pr_mergeable === "conflicting") return <Badge tone="bad">conflicts</Badge>;
+  if (pr.pr_checks === "failure") return <Badge tone="bad">checks failing</Badge>;
+  if (pr.pr_checks === "pending") return <Badge tone="busy">checks running</Badge>;
+  return <Badge tone="warn">open</Badge>;
+}
+
 export function WorkspaceStatusBadge({ status }: { status: WorkspaceStatus }) {
   return <Badge tone={workspaceTone[status]}>{workspaceLabels[status]}</Badge>;
 }

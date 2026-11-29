@@ -337,8 +337,12 @@ type View struct {
 	*store.Run
 	// Artifacts are the existing artifacts.
 	Artifacts []Artifact `json:"artifacts"`
-	// PRURL is the workspace's pull request.
-	PRURL string `json:"pr_url,omitempty"`
+	// PRURL is the workspace's pull request; PRState, PRMergeable and PRChecks its state at the
+	// provider (#128).
+	PRURL       string `json:"pr_url,omitempty"`
+	PRState     string `json:"pr_state,omitempty"`
+	PRMergeable string `json:"pr_mergeable,omitempty"`
+	PRChecks    string `json:"pr_checks,omitempty"`
 	// WorkspaceGone: the workspace was discarded.
 	WorkspaceGone bool `json:"workspace_gone,omitempty"`
 	// Plan describes condition and jump back from the definition per position (like Steps).
@@ -410,7 +414,7 @@ func (r *Runner) view(ctx context.Context, run *store.Run) *View {
 		w, err := r.opts.Store.GetWorkspace(ctx, run.WorkspaceID)
 		switch {
 		case err == nil:
-			v.PRURL = w.PRURL
+			v.PRURL, v.PRState, v.PRMergeable, v.PRChecks = w.PRURL, w.PRState, w.PRMergeable, w.PRChecks
 		case errors.Is(err, apperr.ErrNotFound):
 			v.WorkspaceGone = true
 		}

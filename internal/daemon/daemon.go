@@ -61,6 +61,7 @@ func Run(ctx context.Context, cfg *config.Config, version string, log *slog.Logg
 	scms := scm.New(scm.Options{AzureToken: cfg.AzureToken})
 	workspaces := workspace.NewManager(st, projects, cfg.WorkspacesDir, log)
 	workspaces.SetSCM(scms)
+	workspaces.StartPRPoller(workspace.DefaultPRPollInterval)
 	if err := workspaces.Recover(ctx); err != nil {
 		return err
 	}

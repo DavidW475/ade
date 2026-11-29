@@ -7,7 +7,7 @@ import { api, mergeConflicts, type Diff, type FileChange, type FileSide, type Se
 import { errorMessage, formatTime, shortCommit } from "../format";
 import { agentBusy } from "../sessions";
 import { isSensitive } from "../sensitive";
-import { FileStatusBadge, LineStats, Modal, Notice, RiskBadge } from "./ui";
+import { FileStatusBadge, LineStats, Modal, Notice, PRStateBadge, RiskBadge } from "./ui";
 
 const DiffEditor = lazy(() => import("./DiffEditor"));
 
@@ -85,7 +85,9 @@ export function ReviewPanel({
               Pull request:{" "}
               <a href={w.pr_url} target="_blank" rel="noreferrer">
                 {shortPRURL(w.pr_url)}
-              </a>
+              </a>{" "}
+              <PRStateBadge pr={w} />{" "}
+              <RefreshPRButton workspace={w} />
             </span>
           )}
         </div>
@@ -115,6 +117,23 @@ export function ReviewPanel({
       {open === "feedback" && <FeedbackDialog workspace={w} onClose={close} />}
       {open === "discard" && <DiscardDialog workspace={w} sessions={sessions} onClose={close} />}
     </section>
+  );
+}
+
+/** Reads the PR state from the provider right away (otherwise every 2 minutes). */
+function RefreshPRButton({ workspace: w }: { workspace: Workspace }) {
+  const update = useWorkspaceUpdate(w.id);
+  const refresh = useMutation({ mutationFn: () => api.refreshPR(w.id), onSuccess: update });
+  return (
+    <button
+      type="button"
+      className="link"
+      disabled={refresh.isPending}
+      title={refresh.isError ? errorMessage(refresh.error) : w.pr_checked_at ? `checked ${formatTime(w.pr_checked_at)}` : "not checked yet"}
+      onClick={() => refresh.mutate()}
+    >
+      {refresh.isPending ? "checking …" : refresh.isError ? "check failed" : "refresh"}
+    </button>
   );
 }
 

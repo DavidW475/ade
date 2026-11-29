@@ -19,6 +19,7 @@ func (s *Server) routesReview(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/workspaces/{id}/merge", s.requireAuth(s.handleMerge))
 	mux.HandleFunc("GET /api/workspaces/{id}/pull-request", s.requireAuth(s.handlePRDraft))
 	mux.HandleFunc("POST /api/workspaces/{id}/pull-request", s.requireAuth(s.handlePullRequest))
+	mux.HandleFunc("POST /api/workspaces/{id}/pr/refresh", s.requireAuth(s.handleRefreshPR))
 	if s.opts.Agents != nil {
 		mux.HandleFunc("POST /api/workspaces/{id}/feedback", s.requireAuth(s.handleFeedback))
 	}
@@ -103,4 +104,13 @@ func (s *Server) handleFeedback(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusCreated, v)
+}
+
+func (s *Server) handleRefreshPR(w http.ResponseWriter, r *http.Request) {
+	ws, err := s.opts.Workspaces.RefreshPR(r.Context(), r.PathValue("id"))
+	if err != nil {
+		s.writeAppError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, ws)
 }
