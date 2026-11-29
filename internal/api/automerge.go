@@ -90,5 +90,6 @@ func (s *Server) handleSetAutoMerge(w http.ResponseWriter, r *http.Request) {
 		s.writeAppError(w, err)
 		return
 	}
+	auditNote(r, "paused", *in.Paused)
 	s.handleGetAutoMerge(w, r)
 }

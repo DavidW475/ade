@@ -231,6 +231,11 @@ func (r *Runner) awaitMerge(ctx context.Context, run *store.Run, st store.RunSte
 		}
 		return stop("merge refused: " + err.Error())
 	}
+	actx := store.WithAuditActor(ctx, store.AuditActor{Kind: store.ActorPolicy})
+	if err := r.opts.Store.Audit(actx, "workspace.merge_pr", "workspace:"+run.WorkspaceID, run.ProjectID,
+		map[string]any{"run": run.ID, "strategy": strategyName(pol), "on_behalf_of": run.CreatedBy}); err != nil {
+		r.log.Error("write audit log", "run", run.ID, "err", err)
+	}
 	if _, err := r.opts.Workspaces.RefreshPR(ctx, run.WorkspaceID); err != nil {
 		r.log.Warn("auto-merge: PR state after the merge not readable", "run", run.ID, "err", err)
 	}

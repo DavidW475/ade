@@ -57,6 +57,7 @@ Global settings of the daemon. Changes take effect after a restart of the daemon
 | `sandbox.image` | string | `ghcr.io/davidw475/ade-agent-base:<version>` | Default image for sandbox containers; releases use the image of the same version, development builds `:latest`. Projects can override it in `sandbox.yaml`. |
 | `sandbox.docker` | path | `docker` from `PATH` | Container CLI. Rootless Docker and `podman` work too; ADE detects the runtime ([sandbox.md](sandbox.md#6-container-runtimes)). |
 | `approvals.timeout` | duration | `10m` | How long an approval request waits for a decision in the dashboard before it counts as denied (`10s`–`2h`). |
+| `audit.retention` | duration | `8760h` (1 year) | How long the audit log keeps its entries (at least `24h`); older ones are deleted daily. |
 
 Example:
 

@@ -101,6 +101,10 @@ func (s *Server) handleStartAgent(w http.ResponseWriter, r *http.Request) {
 	if req.WorkspaceID == "" {
 		s.createdBy(r, "workspaces", sess.WorkspaceID)
 	}
+	auditNote(r, "object", "session:"+sess.ID)
+	auditNote(r, "project_id", sess.ProjectID)
+	auditNote(r, "workspace", sess.WorkspaceID)
+	auditNote(r, "adapter", sess.Adapter)
 	v, err := s.opts.Agents.Get(r.Context(), sess.ID)
 	if err != nil {
 		s.writeAppError(w, err)

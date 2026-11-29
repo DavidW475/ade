@@ -6,6 +6,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"reflect"
 	"strings"
 	"time"
 
@@ -201,9 +202,11 @@ func (s *Server) handlePasskeyLoginFinish(w http.ResponseWriter, r *http.Request
 	if err != nil {
 		s.logins.fail(ip)
 		s.opts.Logger.Warn("passkey login failed", "remote", r.RemoteAddr, "err", err)
+		s.auditLogin(r, "", true, map[string]any{"method": "passkey"})
 		s.writeAppError(w, err)
 		return
 	}
+	s.auditLogin(r, u.Name, false, map[string]any{"method": "passkey"})
 	s.setUserCookie(w, r, token)
 	writeJSON(w, http.StatusOK, u)
 }
@@ -263,6 +266,7 @@ func (s *Server) handlePasskeyRegisterFinish(w http.ResponseWriter, r *http.Requ
 		s.writeAppError(w, err)
 		return
 	}
+	s.auditLogin(r, u.Name, false, map[string]any{"method": "passkey registration"})
 	s.setUserCookie(w, r, token)
 	writeJSON(w, http.StatusOK, u)
 }
@@ -394,6 +398,8 @@ func (s *Server) handleCreateUser(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.opts.Logger.Info("user created", "user", u.Name, "by", PrincipalOf(r).Name())
+	auditNote(r, "object", "user:"+u.Name)
+	auditNote(r, "role", u.Role)
 	s.invitation(w, r, u, http.StatusCreated)
 }
 
@@ -431,6 +437,12 @@ func (s *Server) handleUpdateUser(w http.ResponseWriter, r *http.Request) {
 		if err := s.opts.Accounts.SetDisabled(r.Context(), u.ID, *in.Disabled); err != nil {
 			s.writeAppError(w, err)
 			return
+		}
+	}
+	auditNote(r, "object", "user:"+u.Name)
+	for k, v := range map[string]any{"role": in.Role, "disabled": in.Disabled, "daily_budget_usd": in.DailyBudgetUSD, "monthly_budget_usd": in.MonthlyBudgetUSD} {
+		if !reflect.ValueOf(v).IsNil() {
+			auditNote(r, k, v)
 		}
 	}
 	if in.DailyBudgetUSD != nil || in.MonthlyBudgetUSD != nil {

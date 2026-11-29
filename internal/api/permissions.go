@@ -141,6 +141,7 @@ var routePerms = map[string]routePerm{
 	"GET /api/runs":        {permRead, queryProjectScope},
 	"GET /api/approvals":   {permLogin, noScope},
 	"GET /api/usage":       {permRead, queryProjectScope},
+	"GET /api/audit":       {permLogin, noScope},
 	"GET /api/auto-merges": {permRead, queryProjectScope},
 	"GET /api/factories":   {permRead, queryProjectScope},
 
@@ -374,6 +375,7 @@ func (s *Server) handleSetMember(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "role: maintainer, developer or viewer")
 		return
 	}
+	auditNote(r, "role", in.Role)
 	if s.opts.Users == nil {
 		writeError(w, http.StatusNotFound, "no user accounts")
 		return

@@ -68,6 +68,9 @@ func (s *Server) handleCreateToken(w http.ResponseWriter, r *http.Request) {
 		s.writeAppError(w, err)
 		return
 	}
+	auditNote(r, "object", "token:"+info.ID)
+	auditNote(r, "name", in.Name)
+	auditNote(r, "scope", info.Scope)
 	writeJSON(w, http.StatusCreated, CreateTokenResponse{Token: token, Info: info})
 }
 

@@ -64,6 +64,9 @@ func (s *Server) handleStartRun(w http.ResponseWriter, r *http.Request) {
 		s.writeAppError(w, err)
 		return
 	}
+	auditNote(r, "object", "run:"+v.ID)
+	auditNote(r, "project_id", req.ProjectID)
+	auditNote(r, "factory", req.Factory)
 	writeJSON(w, http.StatusCreated, v)
 }
 

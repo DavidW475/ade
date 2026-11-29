@@ -228,6 +228,7 @@ func Run(ctx context.Context, cfg *config.Config, cfgPath, version string, log *
 		}
 		go cleanupAccounts(ctx, accounts, log)
 	}
+	go cleanupAudit(ctx, st, cfg.Audit.Retention, log)
 	updater := NewUpdater(cfg, version, log)
 	go updater.Run(ctx, update.CheckInterval)
 	restart := newRestarter(cfg, cfgPath, log)
@@ -235,6 +236,7 @@ func Run(ctx context.Context, cfg *config.Config, cfgPath, version string, log *
 		Version:     version,
 		Port:        cfg.Port(),
 		Store:       st,
+		Audit:       st,
 		Auth:        api.NewAuth(secret),
 		Logger:      log,
 		Projects:    projects,
@@ -308,6 +310,24 @@ func Run(ctx context.Context, cfg *config.Config, cfgPath, version string, log *
 		}
 	}
 	return firstErr
+}
+
+// cleanupAudit removes audit log entries older than the retention, at start and daily.
+func cleanupAudit(ctx context.Context, st *store.Store, retention time.Duration, log *slog.Logger) {
+	t := time.NewTicker(24 * time.Hour)
+	defer t.Stop()
+	for {
+		if n, err := st.DeleteAuditBefore(ctx, time.Now().Add(-retention)); err != nil && ctx.Err() == nil {
+			log.Warn("clean up audit log", "err", err)
+		} else if n > 0 {
+			log.Info("audit log entries removed after the retention", "count", n, "retention", retention)
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+		}
+	}
 }
 
 // cleanupAccounts removes expired sessions and invitations every hour.

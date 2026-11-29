@@ -135,6 +135,15 @@ person: whoever started the run can't approve them (admins can, with a confirmat
 logged). Workspaces,
 sessions and runs show who started them; OIDC login in #165.
 
+### Audit log
+
+**Audit** (top bar, admins) lists who did what: logins and failed logins, users, members, API
+tokens, credentials (only names, never values), projects, deliveries (merge, pull request,
+discard), approvals – also those of the auto-merge policy –, network exceptions, started agents
+and runs. Maintainers open their project's log from the *Members* panel. Filter by user or action
+(`workspace.` matches every workspace action) and export as JSON lines. Entries are kept for a year
+(`audit.retention` in `config.yaml`).
+
 ### The CLI on another machine
 
 `ade` can also talk to a remote ADE instead of the local daemon:

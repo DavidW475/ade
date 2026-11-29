@@ -345,6 +345,7 @@ function MembersPanel({ projectId }: { projectId: string }) {
     <section className="panel">
       <div className="sectionhead">
         <h2>Members</h2>
+        <Link to={`/audit?project=${encodeURIComponent(projectId)}`}>Audit log</Link>
       </div>
       <p className="hint">Maintainers deliver and approve gates, developers work in workspaces and runs, viewers only read. Admins see every project.</p>
       {members.data && members.data.length > 0 && (
