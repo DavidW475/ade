@@ -10,6 +10,12 @@ section of each version as release notes.
 
 ### Added
 
+- **Nodes page** (#152): admins add nodes (enrollment command), see them online/offline with
+  labels, CPUs, memory, disk, container runtime, agent CLIs and load, with warnings, and drain or
+  revoke them in the dashboard.
+
+### Added
+
 - **Nodes (multi-host, preview)** (#147, ADR-047/048): another machine can enroll at a hub
   (`ade node token` on the hub, `ade node enroll <hub-url> --token …` and `ade serve --role node`
   on the node). It connects outwards with a client certificate, checks the hub against the key in

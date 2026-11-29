@@ -11,6 +11,7 @@ import { ApprovalsPage } from "./pages/ApprovalsPage";
 import { AutoMergedPage } from "./pages/AutoMergedPage";
 import { AccountPage, CLILoginPage, InvitePage, PasskeyLogin, UsersPage } from "./pages/AccountPages";
 import { AuditPage } from "./pages/AuditPage";
+import { NodesPage } from "./pages/NodesPage";
 import { IdePage } from "./pages/IdePage";
 import { ProjectPage } from "./pages/ProjectPage";
 import { ProjectsPage } from "./pages/ProjectsPage";
@@ -42,6 +43,7 @@ export function App() {
           <Link to="/auto-merged">Auto-merged</Link>
           {auth.data && session.data?.accounts && (!user || user.role === "admin") && <Link to="/users">Users</Link>}
           {auth.data && (!user || user.role === "admin") && <Link to="/audit">Audit</Link>}
+          {auth.data && (!user || user.role === "admin") && <Link to="/nodes">Nodes</Link>}
           {auth.data && (
             <Link to="/approvals" className="navitem">
               Approvals <ApprovalsNavBadge />
@@ -113,6 +115,7 @@ export function App() {
             <Route path="/account" element={<AccountPage />} />
             <Route path="/users" element={<UsersPage />} />
             <Route path="/audit" element={<AuditPage />} />
+            <Route path="/nodes" element={<NodesPage />} />
             <Route path="/cli-login" element={<CLILoginPage />} />
             <Route path="/ide/:id" element={<IdePage />} />
             <Route

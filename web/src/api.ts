@@ -829,6 +829,42 @@ export interface RunRetry {
   added_budget_usd?: number;
 }
 
+/** What a node reported in its hello (M16, #147). */
+export interface NodeCapabilities {
+  os: string;
+  arch: string;
+  container_runtime?: string;
+  cpus: number;
+  memory_mb?: number;
+  disk_free_mb?: number;
+  labels?: string[];
+  max_sessions?: number;
+  agents?: Record<string, string>;
+  version: string;
+}
+
+/** A node of the hub with its connection state (GET /api/nodes). */
+export interface ClusterNode {
+  id: string;
+  name: string;
+  status: "active" | "draining" | "revoked";
+  cert_expires: string;
+  capabilities: NodeCapabilities | Record<string, never>;
+  created_at: string;
+  last_seen?: string;
+  online: boolean;
+  connected_at?: string;
+  remote?: string;
+  load?: { sessions: number; load1?: number; mem_free_mb?: number };
+}
+
+export interface NodeToken {
+  token: string;
+  expires: string;
+  hub_url: string;
+  command: string;
+}
+
 /** An entry of the audit log (GET /api/audit, #144). */
 export interface AuditEntry {
   id: number;
@@ -1062,6 +1098,10 @@ export const api = {
     return request<Approval[]>("GET", `/api/approvals${qs ? `?${qs}` : ""}`);
   },
   audit: (q: AuditQuery) => request<AuditEntry[]>("GET", auditURL(q)),
+  nodes: () => request<ClusterNode[]>("GET", "/api/nodes"),
+  nodeToken: (name?: string) => request<NodeToken>("POST", "/api/nodes/tokens", { name: name || undefined }),
+  drainNode: (id: string, draining: boolean) => request<ClusterNode>("POST", `/api/nodes/${encodeURIComponent(id)}/drain`, { draining }),
+  revokeNode: (id: string) => request<ClusterNode>("POST", `/api/nodes/${encodeURIComponent(id)}/revoke`),
   decideApproval: (id: string, decision: ApprovalDecision, reason?: string, override?: boolean) =>
     request<Approval>("POST", `/api/approvals/${encodeURIComponent(id)}`, { decision, reason, override: override || undefined }),
   addEgressGrant: (workspaceId: string, rule: string, scope: "workspace" | "project") =>
