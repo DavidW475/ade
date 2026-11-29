@@ -6,6 +6,12 @@ section of each version as release notes.
 
 ## [Unreleased]
 
+### Added
+
+- **Four-eyes rule for factory gates** (#169): with `approvals.require_other_user: true` in
+  `.ade/project.yaml` the user who started a run can't approve its gates; admins can approve
+  anyway with a confirmation, which is logged.
+
 ## [0.4.1] – 2026-11-29
 
 ### Fixed

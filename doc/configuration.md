@@ -92,6 +92,7 @@ allows anything.
 | `approvals.local.allow` | list of rules | Reading and editing files in the workspace, CLI-internal tools | Tool calls that run without asking, for agents without sandbox. |
 | `approvals.local.ask` | list of rules | – | Tool calls that always need an approval without sandbox. |
 | `approvals.local.deny` | list of rules | – | Tool calls that are always denied without sandbox. |
+| `approvals.require_other_user` | bool | `false` | Four-eyes rule for factory gates: the user who started a run can't approve its gates (denying stays possible). Admins can approve anyway with a confirmation, which is logged. Runs of the machine's owner and of triggers have no starter; auto-merge by policy is unaffected. |
 | `budget.session_usd` | number | `0` (none) | Cost limit per agent session in USD; can be overridden at start. |
 | `budget.monthly_usd` | number | `0` (none) | Cost limit for all sessions of the project per calendar month (UTC). |
 | `scm.provider` | string | from the remote URL | SCM provider of the repository: `github` or `azure`. Only needed if the remote's host doesn't reveal it (`github.com`/other hosts → GitHub, `dev.azure.com`, `*.visualstudio.com` → Azure DevOps). |

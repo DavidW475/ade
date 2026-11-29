@@ -1292,12 +1292,16 @@ type gateDetail struct {
 	// approves the pull request, if the project has a policy).
 	AutoMerge *autoMergeDecision `json:"auto_merge,omitempty"`
 	Verdict   *gateVerdict       `json:"verdict,omitempty"`
-	Tests     *gateTests         `json:"tests,omitempty"`
-	Diff      *gateDiff          `json:"diff,omitempty"`
-	Pass      int                `json:"pass,omitempty"`
-	MaxPasses int                `json:"max_passes,omitempty"`
-	CostUSD   float64            `json:"cost_usd,omitempty"`
-	BudgetUSD float64            `json:"budget_usd,omitempty"`
+	// StartedBy is the user who started the run ('' = owner or trigger); with the four-eyes
+	// rule (RequireOtherUser, approvals.require_other_user) they can't approve the gate (#169).
+	StartedBy        string     `json:"started_by,omitempty"`
+	RequireOtherUser bool       `json:"require_other_user,omitempty"`
+	Tests            *gateTests `json:"tests,omitempty"`
+	Diff             *gateDiff  `json:"diff,omitempty"`
+	Pass             int        `json:"pass,omitempty"`
+	MaxPasses        int        `json:"max_passes,omitempty"`
+	CostUSD          float64    `json:"cost_usd,omitempty"`
+	BudgetUSD        float64    `json:"budget_usd,omitempty"`
 }
 
 type shownArtifact struct {
@@ -1457,7 +1461,10 @@ func gatePass(run *store.Run, f *Factory, def *Step, st store.RunStep) (pass, ma
 }
 
 func (r *Runner) openGate(ctx context.Context, run *store.Run, def *Step, st store.RunStep) error {
-	d := gateDetail{RunID: run.ID, Factory: run.Factory, Step: st.Name, Task: run.Task, Iteration: st.Iteration}
+	d := gateDetail{RunID: run.ID, Factory: run.Factory, Step: st.Name, Task: run.Task, Iteration: st.Iteration, StartedBy: run.CreatedBy}
+	if p, err := r.opts.Projects.Get(ctx, run.ProjectID); err == nil && p.Config != nil {
+		d.RequireOtherUser = p.Config.Approvals.FourEyes()
+	}
 	title := fmt.Sprintf("Factory %s: approve step %s", run.Factory, st.Name)
 	if st.Kind == KindAction {
 		// Approval before pull_request without a gate (deliver): Sensitive is already checked.

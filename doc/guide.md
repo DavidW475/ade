@@ -129,7 +129,10 @@ projects they are members of – add them on the project page under **Members** 
 | developer | additionally create workspaces, start agents and runs, use terminal and IDE, answer tool and network approvals |
 | maintainer | additionally merge, create PRs, discard workspaces, approve factory gates, pause triggers, manage members |
 
-A user with the global role `viewer` can only read, whatever their project role. Workspaces,
+A user with the global role `viewer` can only read, whatever their project role. With
+`approvals: { require_other_user: true }` in `.ade/project.yaml` a run's gates need a second
+person: whoever started the run can't approve them (admins can, with a confirmation that is
+logged). Workspaces,
 sessions and runs show who started them; OIDC login in #165.
 
 ### The CLI on another machine

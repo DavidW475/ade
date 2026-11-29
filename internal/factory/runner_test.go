@@ -1066,3 +1066,27 @@ func TestRunParallelLimit(t *testing.T) {
 		t.Fatalf("review after limit: %+v", r.Steps[1])
 	}
 }
+
+// TestGateRecordsStarterForFourEyes: the gate names the run's starter and the project's
+// four-eyes rule, so the API and the dashboard can enforce it (#169).
+func TestGateRecordsStarterForFourEyes(t *testing.T) {
+	e := setup(t)
+	writeFile(t, filepath.Join(e.project.RepoPath, ".ade", "project.yaml"), "approvals:\n  require_other_user: true\n")
+	e.answer("test", "Done:\n```json\n{\"passed\": 1, \"failed\": 0, \"summary\": \"ok\"}\n```")
+	v, err := e.runner.Start(e.ctx, StartRequest{ProjectID: e.project.ID, Factory: "g", Task: "Z", CreatedBy: "alice"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	gate := e.waitStep(v.ID, "final", store.StepWaiting)
+	ga, err := e.st.GetApproval(e.ctx, gate.ApprovalID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var gd gateDetail
+	if err := json.Unmarshal(ga.Detail, &gd); err != nil {
+		t.Fatal(err)
+	}
+	if gd.StartedBy != "alice" || !gd.RequireOtherUser {
+		t.Errorf("gate detail %s", ga.Detail)
+	}
+}

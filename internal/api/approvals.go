@@ -55,6 +55,9 @@ type DecideRequest struct {
 	// Decision: allow | deny, for egress also allow_workspace | allow_project.
 	Decision string `json:"decision"`
 	Reason   string `json:"reason,omitempty"`
+	// Override: an admin approves a gate of their own run despite the project's four-eyes rule
+	// (approvals.require_other_user, #169). It is logged.
+	Override bool `json:"override,omitempty"`
 }
 
 func (s *Server) handleDecideApproval(w http.ResponseWriter, r *http.Request) {
@@ -68,6 +71,9 @@ func (s *Server) handleDecideApproval(w http.ResponseWriter, r *http.Request) {
 	// every user could approve their own overspending.
 	if cur, err := s.opts.Approvals.Get(r.Context(), r.PathValue("id")); err == nil {
 		if cur.Kind == store.ApprovalGate && !s.requireProject(w, r, permMaintain, cur.ProjectID) {
+			return
+		}
+		if cur.Kind == store.ApprovalGate && req.Decision == store.DecisionAllow && !s.fourEyesOK(w, r, cur, req.Override) {
 			return
 		}
 		if cur.Kind == store.ApprovalBudget && userBudget(cur) && !PrincipalOf(r).Admin() {
@@ -150,4 +156,37 @@ func (s *Server) handleDeleteGrant(w http.ResponseWriter, r *http.Request) {
 func userBudget(a *store.Approval) bool {
 	var d agent.BudgetDetail
 	return json.Unmarshal(a.Detail, &d) == nil && agent.UserScoped(d.Scope)
+}
+
+// fourEyesOK enforces the project's four-eyes rule on approving a gate (#169): the user who
+// started the run can't approve it; an admin can with override (logged). The rule is read from
+// the current project.yaml, so it also applies to gates opened before it was switched on.
+// ok false means an answer was written.
+func (s *Server) fourEyesOK(w http.ResponseWriter, r *http.Request, a *store.Approval, override bool) bool {
+	p := PrincipalOf(r)
+	if p.User == nil || s.opts.Projects == nil {
+		return true // the machine's owner never starts a run under a user name
+	}
+	var d struct {
+		RunID     string `json:"run_id"`
+		StartedBy string `json:"started_by"`
+	}
+	if json.Unmarshal(a.Detail, &d) != nil || d.StartedBy != p.User.Name {
+		return true
+	}
+	proj, err := s.opts.Projects.Get(r.Context(), a.ProjectID)
+	if err != nil || proj.Config == nil || !proj.Config.Approvals.FourEyes() {
+		return true
+	}
+	if override && p.Admin() {
+		s.opts.Logger.Warn("four-eyes rule overridden: gate approved by the user who started the run",
+			"approval", a.ID, "run", d.RunID, "user", p.User.Name)
+		return true
+	}
+	msg := "this project requires someone other than the user who started the run to approve its gates (approvals.require_other_user)"
+	if p.Admin() {
+		msg += " – as an admin you can approve anyway with override"
+	}
+	writeError(w, http.StatusForbidden, msg)
+	return false
 }
