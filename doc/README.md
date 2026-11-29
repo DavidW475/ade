@@ -30,8 +30,9 @@ ade start  →  http://localhost:7000
 | [architecture.md](architecture.md) | Overall architecture, components, data model, API, security, tech stack, repository layout |
 | [sandbox.md](sandbox.md) | Docker sandbox, network isolation, egress proxy, secret handling |
 | [threat-model.md](threat-model.md) | Threat model: assets, attackers, trust boundaries, attack paths, residual risks |
+| [multi-host.md](multi-host.md) | Design of hub and nodes (M16): roles, connection, enrollment, placement, failure model |
 | [factory.md](factory.md) | Software factories: roles, flows, gates, models |
-| [milestones.md](milestones.md) | Milestones M0–M11 with scope and acceptance criteria |
+| [milestones.md](milestones.md) | Milestones M0–M16 with scope and acceptance criteria |
 | [decisions.md](decisions.md) | Architecture decisions (ADRs) with reasons |
 
 ## Terms
