@@ -6,6 +6,8 @@ section of each version as release notes.
 
 ## [Unreleased]
 
+## [0.7.0] – 2026-11-29
+
 ### Security
 
 - **Security review of remote and multi-user operation** (#145): a user's IDE session now ends
@@ -351,7 +353,8 @@ First usable version: let agents work locally under WSL2, review their result an
 - Workspaces can also be created when `workspaces_dir` is on a different file system than the
   repository (#39).
 
-[Unreleased]: https://github.com/DavidW475/ade/compare/v0.6.0...HEAD
+[Unreleased]: https://github.com/DavidW475/ade/compare/v0.7.0...HEAD
+[0.7.0]: https://github.com/DavidW475/ade/compare/v0.6.0...v0.7.0
 [0.6.0]: https://github.com/DavidW475/ade/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/DavidW475/ade/compare/v0.4.1...v0.5.0
 [0.4.1]: https://github.com/DavidW475/ade/compare/v0.4.0...v0.4.1
