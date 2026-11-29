@@ -12,6 +12,12 @@ section of each version as release notes.
   `.ade/project.yaml` the user who started a run can't approve its gates; admins can approve
   anyway with a confirmation, which is logged.
 
+### Fixed
+
+- **Follow-up instruction shown after the agent's answer**: a fast agent could answer before
+  the timeline showed the instruction it answered. ADE now records the instruction first (and an
+  error if it can't be delivered).
+
 ## [0.4.0] – 2026-11-29
 
 ### Added
