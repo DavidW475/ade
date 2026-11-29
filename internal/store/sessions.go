@@ -128,10 +128,10 @@ func (s *Store) CreateSession(ctx context.Context, sess *Session) error {
 	}
 	_, err = s.db.ExecContext(ctx,
 		`INSERT INTO sessions (id, workspace_id, adapter, task, command, model, permission_mode, role, status, resume_id,
-		 model_id, metered, budget_usd, read_only)
-		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		 model_id, metered, budget_usd, read_only, created_by)
+		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		sess.ID, sess.WorkspaceID, sess.Adapter, sess.Task, string(cmd), sess.Model, sess.PermissionMode,
-		sess.Role, sess.Status, sess.ResumeID, sess.ModelID, sess.Metered, sess.BudgetUSD, sess.ReadOnly)
+		sess.Role, sess.Status, sess.ResumeID, sess.ModelID, sess.Metered, sess.BudgetUSD, sess.ReadOnly, sess.CreatedBy)
 	if isForeignKeyViolation(err) {
 		return apperr.NotFound("workspace %s not found", sess.WorkspaceID)
 	}

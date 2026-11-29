@@ -14,6 +14,12 @@ section of each version as release notes.
 
 ### Added
 
+- **Credentials per user and project** (M15, #142, ADR-038): users set their own provider keys
+  (Anthropic API key or subscription token, OpenAI) on the Account page, maintainers a key for
+  the project. Agents and factory runs use the starting user's key, else the project's, else the
+  host's (`remote.share_host_credentials` for users); in the sandbox the egress proxy injects it.
+  Stored encrypted (AES-256-GCM, `data_dir/credentials.key`), never returned by the API;
+  `ade credentials rotate-key` re-encrypts them with a new key.
 - **Remote access** (M15, #139, ADR-034): `remote` in `config.yaml` adds a second listener with
   TLS (own certificate or a self-signed CA in `data_dir/tls`) so the dashboard and IDEs can be
   opened from other machines under `remote.public_url`. It only accepts the public host, never the

@@ -239,7 +239,7 @@ type proxyLink struct {
 
 // policyFor builds a workspace's policy from its configuration, the exceptions from
 // approvals and the secrets.
-func (m *Manager) policyFor(s Spec) proxy.Policy {
+func (m *Manager) policyFor(ctx context.Context, s Spec) proxy.Policy {
 	e := s.Config.Egress
 	if e == nil {
 		e = defaultEgress()
@@ -255,7 +255,7 @@ func (m *Manager) policyFor(s Spec) proxy.Policy {
 		p.Ask, p.AskWaitSeconds = true, int(m.opts.AskWait/time.Second)
 	}
 	if m.opts.Secrets != nil {
-		p.Secrets = m.opts.Secrets()
+		p.Secrets = m.opts.Secrets(ctx, s.Workspace)
 	}
 	if m.opts.MCP != nil {
 		p.MCP = m.opts.MCP()
@@ -502,26 +502,49 @@ func (m *Manager) ReloadPolicies(ctx context.Context) {
 			}
 			continue
 		}
-		pol := m.policyFor(spec)
-		h := policyHash(pol)
-		m.mu.Lock()
-		same := link.hash == h
-		m.mu.Unlock()
-		if same {
-			continue
-		}
-		cctx, cancel := context.WithTimeout(ctx, 5*time.Second)
-		err = link.client.SetPolicy(cctx, pol)
-		cancel()
+		pol := m.policyFor(ctx, spec)
+		sent, err := m.pushPolicyTo(ctx, link, pol)
 		if err != nil {
 			m.log.Warn("policy change not sent to the egress proxy", "workspace", ws, "err", err)
 			continue
 		}
-		m.mu.Lock()
-		link.hash, link.reloadErr = h, ""
-		m.mu.Unlock()
-		m.log.Info("network policy updated", "workspace", ws, "allow", len(pol.Allow), "deny", len(pol.Deny))
+		if sent {
+			m.log.Info("network policy updated", "workspace", ws, "allow", len(pol.Allow), "deny", len(pol.Deny))
+		}
 	}
+}
+
+// pushPolicy sends pol to the workspace's proxy if it differs from the last one sent.
+func (m *Manager) pushPolicy(ctx context.Context, workspace string, pol proxy.Policy) error {
+	m.mu.Lock()
+	link := m.links[workspace]
+	m.mu.Unlock()
+	if link == nil {
+		return nil
+	}
+	_, err := m.pushPolicyTo(ctx, link, pol)
+	return err
+}
+
+// pushPolicyTo sends pol through link if it differs from the last one sent (sent: it did).
+func (m *Manager) pushPolicyTo(ctx context.Context, link *proxyLink, pol proxy.Policy) (sent bool, err error) {
+	h := policyHash(pol)
+	m.mu.Lock()
+	same := link.hash == h
+	m.mu.Unlock()
+	if same {
+		return false, nil
+	}
+	cctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	err = link.client.SetPolicy(cctx, pol)
+	cancel()
+	if err != nil {
+		return false, err
+	}
+	m.mu.Lock()
+	link.hash, link.reloadErr = h, ""
+	m.mu.Unlock()
+	return true, nil
 }
 
 // SpecSource returns the current description of a workspace (for the hot reload).
@@ -538,7 +561,7 @@ func (m *Manager) SetSpecSource(src SpecSource) {
 func (m *Manager) SecretProviders() []string {
 	out := []string{}
 	if m.opts.Secrets != nil {
-		for k := range m.opts.Secrets() {
+		for k := range m.opts.Secrets(context.Background(), "") {
 			out = append(out, k)
 		}
 	}

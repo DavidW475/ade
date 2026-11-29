@@ -14,6 +14,7 @@ import (
 	"testing"
 
 	"github.com/DavidW475/ade/internal/account"
+	"github.com/DavidW475/ade/internal/credential"
 	"github.com/DavidW475/ade/internal/project"
 	"github.com/DavidW475/ade/internal/store"
 	"github.com/DavidW475/ade/internal/workspace"
@@ -92,9 +93,13 @@ func newPermEnv(t *testing.T) (e *accountsEnv, p1, p2, ws1, ws2 string) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	creds, err := credential.Open(t.TempDir(), st)
+	if err != nil {
+		t.Fatal(err)
+	}
 	auth := NewAuth(testSecret)
 	s := New(Options{Version: "test", Port: "7000", Store: st, Auth: auth, Logger: log, Projects: ps, Workspaces: wm,
-		Accounts: acc, Users: st, Members: st, Usage: st,
+		Accounts: acc, Users: st, Members: st, Usage: st, Credentials: creds,
 		Remote: &Remote{Host: "ade.example.lan", Port: "7443", URL: publicOrigin + "/"}})
 	e = &accountsEnv{t: t, s: s, auth: auth, st: st}
 	mk := func() (string, string) {

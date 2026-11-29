@@ -652,3 +652,27 @@ ones as *superseded by ADR-xxx* instead of deleting them.
 - **Consequences:** no passwords in the CLI; a leaked token is limited by scope, expiry and
   revocation. The owner of the machine has no tokens (the daemon secret works locally).
 
+## ADR-038: Credentials per user and project, encrypted at rest
+
+- **Context:** in a team the host's provider keys paid for every agent, and costs could not be
+  attributed (#142).
+- **Decision:**
+  1. Users and project maintainers store provider credentials (`anthropic`: API key or
+     `claude setup-token`; `openai`) in the dashboard. The daemon encrypts them with AES-256-GCM;
+     the keys are in `data_dir/credentials.key` (0600, refused if readable by others). Owner and
+     name are the additional data, so a ciphertext can't be moved to another owner. The API is
+     write-only: it returns names, dates and the last four characters.
+  2. A session uses the credential of the user who started it (`sessions.created_by`; factory
+     roles inherit the run's), else the project's, else the host's from `config.yaml`. Users only
+     get the host's with `remote.share_host_credentials`; the machine's owner and triggers always
+     do.
+  3. The egress proxy is per workspace, so its policy carries the credentials of the user whose
+     agent works there: the running agent (not a terminal, like the usage attribution), else the
+     latest session. A session start pushes a changed policy at once.
+  4. `ade credentials rotate-key` (or `POST /api/credentials/rotate-key`, admins) adds a new key,
+     re-encrypts every row, then drops the old key; every row names its key, so an interrupted
+     rotation loses nothing.
+- **Consequences:** losing `credentials.key` makes stored credentials unreadable (they have to
+  be set again); a backup of `data_dir` contains both. A resumed session keeps the credentials of
+  the user who started it. SCM tokens and per-user budgets follow in separate steps of #142.
+

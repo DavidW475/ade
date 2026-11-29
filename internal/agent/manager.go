@@ -42,15 +42,15 @@ type Options struct {
 	DefaultAdapter string
 	// AdapterEnv returns additional environment variables for an adapter without a sandbox
 	// (e.g. API keys).
-	AdapterEnv func(adapter string) []string
+	AdapterEnv func(adapter string, sc Scope) []string
 	// SandboxEnv returns them for an adapter in the sandbox: never real keys, but base URLs
 	// to the egress proxy that inserts the keys (doc/sandbox.md#4-secrets).
-	SandboxEnv func(adapter string) []string
+	SandboxEnv func(adapter string, sc Scope) []string
 	// Hooks returns the approval hook for adapters with Capabilities.Approvals (optional).
 	Hooks Hooks
 	// Access returns an adapter's access to its provider (base URL, if the CLI needs it as an
 	// argument) and whether the egress proxy measures the usage (optional).
-	Access func(adapter string, sandbox bool) (access *adapter.ProviderAccess, metered bool)
+	Access func(adapter string, sandbox bool, sc Scope) (access *adapter.ProviderAccess, metered bool)
 	// MCP returns the MCP servers for an agent and the environment with their tokens
 	// (only locally; in the sandbox the egress proxy inserts them). Optional; read-only roles
 	// get none.
@@ -64,6 +64,15 @@ type Options struct {
 	// FlushInterval and StopTimeout override the defaults (tests).
 	FlushInterval time.Duration
 	StopTimeout   time.Duration
+}
+
+// Scope says whose credentials a session uses (M15, #142): those of the user who started it,
+// else the project's, else the host's.
+type Scope struct {
+	ProjectID string
+	// User is the name of the user who started the session ('' = the machine's owner, the
+	// daemon or a trigger).
+	User string
 }
 
 // Hooks provides a session's approval hook (doc/architecture.md#43-approvals).
@@ -160,6 +169,9 @@ type StartRequest struct {
 	Sandbox *bool `json:"sandbox,omitempty"`
 	// BudgetUSD is the session's budget (nil: budget.session_usd from project.yaml, 0: none).
 	BudgetUSD *float64 `json:"budget_usd,omitempty"`
+	// CreatedBy is the name of the user who starts the session (set by the API and the
+	// factory, never from the request body); its credentials apply.
+	CreatedBy string `json:"-"`
 }
 
 // Start creates a session and starts the process in the background as soon as the
@@ -289,6 +301,7 @@ func (m *Manager) start(ctx context.Context, req StartRequest, extra startExtra)
 		Status:         store.SessionStarting,
 		BudgetUSD:      budget,
 		ReadOnly:       extra.ReadOnly,
+		CreatedBy:      req.CreatedBy,
 	}
 	if modelID != req.Model {
 		sess.ModelID = modelID

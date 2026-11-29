@@ -166,7 +166,8 @@ dashboard or TLS interception (later) remain.
 Implementation (M6 for Anthropic, M8 for OpenAI):
 
 - The daemon sends the resolved keys (`providers.<name>.api_key`, or `oauth_token` for
-  Anthropic) to the proxy through the control API. They never appear in the container configuration, environment or files of the
+  Anthropic; with user accounts the credentials of the user whose agent works in the workspace,
+  else the project's, ADR-038) to the proxy through the control API. They never appear in the container configuration, environment or files of the
   agent container.
 - Agent sessions in the sandbox get `ANTHROPIC_BASE_URL=http://proxy:8080/p/anthropic`,
   `ANTHROPIC_API_KEY=<placeholder>` and `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1`. The proxy

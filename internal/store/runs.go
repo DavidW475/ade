@@ -165,9 +165,9 @@ func (s *Store) CreateRun(ctx context.Context, r *Run) error {
 	}
 	defer func() { _ = tx.Rollback() }()
 	_, err = tx.ExecContext(ctx, `INSERT INTO runs (id, project_id, workspace_id, factory, source, definition, inputs, task,
-		sandbox, status, budget_usd, max_duration_s, trigger, trigger_ref, closes) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		sandbox, status, budget_usd, max_duration_s, trigger, trigger_ref, closes, created_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		r.ID, r.ProjectID, r.WorkspaceID, r.Factory, r.Source, string(r.Definition), string(inputs), r.Task,
-		r.Sandbox, r.Status, r.BudgetUSD, int64(r.MaxDuration/time.Second), r.Trigger, r.TriggerRef, r.Closes)
+		r.Sandbox, r.Status, r.BudgetUSD, int64(r.MaxDuration/time.Second), r.Trigger, r.TriggerRef, r.Closes, r.CreatedBy)
 	if isForeignKeyViolation(err) {
 		return apperr.NotFound("project %s not found", r.ProjectID)
 	}
