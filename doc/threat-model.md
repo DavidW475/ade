@@ -65,6 +65,7 @@ registries, attacks on the kernel or the container runtime itself (zero-days).
 | Open redirect after login | `next` only as a local path (`safeNext`) | – |
 | Ticket from history or referrer | One-time, valid for 2 min, the redirect removes it from the address bar, `Referrer-Policy: no-referrer` | – |
 | Login CSRF | Tickets are only issued with the daemon secret | – |
+| Remote listener (`remote`, ADR-034): attacker in the network | Off by default; TLS only (HTTP/1.1, TLS ≥ 1.2), `Host` must be the public host or `ws-<id>.<host>` with its port, `Origin` must be `https://` on that host; the daemon secret is never accepted there; cookies `Secure`, HSTS; at most 10 failed logins per IP and minute | Until user accounts (M15) every valid login link gives full access; a self-signed CA must be distributed and protected |
 
 ### 4.2 IDE and gateway (A2 via the IDE, A3)
 

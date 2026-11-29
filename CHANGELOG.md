@@ -8,6 +8,11 @@ section of each version as release notes.
 
 ### Added
 
+- **Remote access** (M15, #139, ADR-034): `remote` in `config.yaml` adds a second listener with
+  TLS (own certificate or a self-signed CA in `data_dir/tls`) so the dashboard and IDEs can be
+  opened from other machines under `remote.public_url`. It only accepts the public host, never the
+  daemon secret, sets `Secure` cookies and HSTS and limits failed logins; `ade start --remote`
+  prints a one-time login link for the other machine.
 - **Auto-merged page** (M14, #138): lists every gate an `auto_merge` policy approved with risk,
   reasons, result (merged, stopped with the reason, waiting) and the merge commit, detects reverts
   of auto-merged commits on the base branch, and sums up the period (`GET /api/auto-merges`). The

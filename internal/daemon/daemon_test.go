@@ -2,6 +2,8 @@ package daemon
 
 import (
 	"context"
+	"crypto/tls"
+	"crypto/x509"
 	"errors"
 	"io"
 	"log/slog"
@@ -148,5 +150,78 @@ func TestPrivateDirTightensPermissions(t *testing.T) {
 	}
 	if m := fi.Mode().Perm(); m != 0o700 {
 		t.Fatalf("permissions %o, want 700", m)
+	}
+}
+
+func TestRunRemoteListener(t *testing.T) {
+	cfg := testConfig(t)
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	remoteAddr := ln.Addr().String()
+	_ = ln.Close()
+	_, port, _ := net.SplitHostPort(remoteAddr)
+	cfg.Remote = &config.Remote{Listen: remoteAddr, PublicURL: "https://ade.example.lan:" + port, TLS: config.TLS{SelfSigned: true}}
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() { done <- Run(ctx, cfg, "test", slog.New(slog.NewTextHandler(io.Discard, nil))) }()
+	defer func() {
+		cancel()
+		if err := <-done; err != nil {
+			t.Errorf("Run: %v", err)
+		}
+	}()
+	c := NewClient(cfg)
+	waitCtx, waitCancel := context.WithTimeout(ctx, 30*time.Second)
+	defer waitCancel()
+	if _, err := c.WaitHealthy(waitCtx); err != nil {
+		t.Fatal(err)
+	}
+
+	caPEM, err := os.ReadFile(filepath.Join(cfg.TLSDir(), "ca.crt"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	pool := x509.NewCertPool()
+	pool.AppendCertsFromPEM(caPEM)
+	client := &http.Client{
+		Transport: &http.Transport{
+			TLSClientConfig: &tls.Config{RootCAs: pool, ServerName: "ade.example.lan", MinVersion: tls.VersionTLS12},
+		},
+		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+	}
+	type answer struct {
+		StatusCode int
+		Proto      string
+		cookies    []*http.Cookie
+	}
+	get := func(path string, mod func(*http.Request)) answer {
+		t.Helper()
+		req, _ := http.NewRequest("GET", "https://"+remoteAddr+path, nil)
+		req.Host = "ade.example.lan:" + port
+		if mod != nil {
+			mod(req)
+		}
+		resp, err := client.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = resp.Body.Close()
+		return answer{resp.StatusCode, resp.Proto, resp.Cookies()}
+	}
+	if r := get("/api/health", nil); r.StatusCode != http.StatusOK || r.Proto != "HTTP/1.1" {
+		t.Fatalf("health over TLS: %d %s", r.StatusCode, r.Proto)
+	}
+	secret, _ := os.ReadFile(cfg.SecretPath())
+	if r := get("/api/session", func(r *http.Request) { r.Header.Set("Authorization", "Bearer "+strings.TrimSpace(string(secret))) }); r.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("secret over the remote listener: %d", r.StatusCode)
+	}
+	link, err := c.RemoteLoginURL(ctx)
+	if err != nil || !strings.HasPrefix(link, "https://ade.example.lan:"+port+"/auth/login?ticket=") {
+		t.Fatalf("remote link %q %v", link, err)
+	}
+	if r := get(strings.TrimPrefix(link, "https://ade.example.lan:"+port), nil); r.StatusCode != http.StatusSeeOther || len(r.cookies) != 1 || !r.cookies[0].Secure {
+		t.Fatalf("remote login: %d %v", r.StatusCode, r.cookies)
 	}
 }

@@ -589,3 +589,19 @@ ones as *superseded by ADR-xxx* instead of deleting them.
   as the project's checks, CI and path classes; an agent cannot enable or widen the policy through
   its own diff (`.ade/` is `critical` and read from the main repository).
 
+## ADR-034: Remote access through a second TLS listener
+
+- **Context:** ADE only listened on loopback (ADR-008); other machines, phones and – later – a
+  hub/node setup (M16) need to reach it (M15, #139).
+- **Decision:** instead of opening `listen` itself, `remote` in `config.yaml` adds a second
+  listener that only speaks HTTPS (own certificate or a self-signed CA in `data_dir/tls` for the
+  host and `*.host`). Each listener has its own host/origin check: the local one keeps ADR-008
+  (localhost, http), the remote one accepts only the host of `remote.public_url` and
+  `ws-<id>.<host>` on its port with `https` origins. The daemon secret only counts on the local
+  listener; cookies are `Secure` over TLS and the remote listener sends HSTS. Logins on the remote
+  listener use the same one-time tickets (`ade start --remote` prints the link), rate-limited per
+  IP. HTTP/2 is off on the remote listener so WebSocket upgrades work like locally.
+- **Consequences:** the CLI, the hooks of local agents and the local browser keep working
+  unchanged over loopback. Remote access needs a DNS name with a wildcard (IDE subdomains). As
+  long as there are no user accounts (#140), a remote login has full access.
+

@@ -25,8 +25,14 @@ type IDEStatus struct {
 	URL string `json:"url"`
 }
 
-func (s *Server) ideStatus(id string) IDEStatus {
-	return IDEStatus{Status: s.opts.IDE.Status(id), URL: "http://" + gateway.Host(id, s.opts.Port) + "/"}
+func (s *Server) ideStatus(r *http.Request, id string) IDEStatus {
+	return IDEStatus{Status: s.opts.IDE.Status(id), URL: s.ideBase(r, id) + "/"}
+}
+
+// ideBase is the address of a workspace's IDE on the listener of the request.
+func (s *Server) ideBase(r *http.Request, id string) string {
+	st := siteOf(r)
+	return st.scheme + "://" + gateway.Host(id, st.public, st.port)
 }
 
 func (s *Server) handleIDEStatus(w http.ResponseWriter, r *http.Request) {
@@ -35,7 +41,7 @@ func (s *Server) handleIDEStatus(w http.ResponseWriter, r *http.Request) {
 		s.writeAppError(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, s.ideStatus(id))
+	writeJSON(w, http.StatusOK, s.ideStatus(r, id))
 }
 
 func (s *Server) handleIDEStart(w http.ResponseWriter, r *http.Request) {
@@ -44,7 +50,7 @@ func (s *Server) handleIDEStart(w http.ResponseWriter, r *http.Request) {
 		s.writeAppError(w, err)
 		return
 	}
-	writeJSON(w, http.StatusAccepted, s.ideStatus(id))
+	writeJSON(w, http.StatusAccepted, s.ideStatus(r, id))
 }
 
 func (s *Server) handleIDEStop(w http.ResponseWriter, r *http.Request) {
@@ -76,6 +82,6 @@ func (s *Server) handleIDETicket(w http.ResponseWriter, r *http.Request) {
 	}
 	t := s.opts.Auth.NewIDETicket(id, parent)
 	writeJSON(w, http.StatusCreated, IDETicketResponse{
-		URL: "http://" + gateway.Host(id, s.opts.Port) + gateway.LoginPath + "?ticket=" + url.QueryEscape(t),
+		URL: s.ideBase(r, id) + gateway.LoginPath + "?ticket=" + url.QueryEscape(t),
 	})
 }

@@ -80,6 +80,28 @@ stops with Ctrl+C.
 When the daemon stops, running agents become `interrupted` and sandbox containers stop; files
 stay in the workspaces. Sessions can be resumed after the restart.
 
+### Access from other machines
+
+By default ADE only listens on `127.0.0.1`. To open the dashboard from another PC, a laptop or
+a phone in your network, add a second listener with TLS to `config.yaml`:
+
+```yaml
+remote:
+  listen: 0.0.0.0:7443
+  public_url: https://ade.example.lan:7443
+  tls:
+    self_signed: true        # or cert_file / key_file of your own certificate
+```
+
+- The host name must resolve to the machine on the other devices, and so must `*.ade.example.lan`
+  (IDE subdomains) – e.g. a wildcard entry in your router's DNS or the hosts file.
+- With `self_signed`, import `<data_dir>/tls/ca.crt` as a trusted CA on the other devices.
+- Log in on the other machine with a one-time link: run `ade start --remote` on the ADE machine and
+  open the printed link there (valid once, for 2 minutes).
+- The remote listener only speaks HTTPS, accepts only the public host, never the daemon secret,
+  and limits failed logins. Until user accounts exist (M15), everybody with a login link has full
+  access – only use it in a network you trust.
+
 ### Updating
 
 Run the install script again (or download the new archive), then restart the daemon; with the

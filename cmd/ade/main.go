@@ -176,6 +176,7 @@ func cmdStart(args []string, stdout, stderr io.Writer) error {
 	fs := flag.NewFlagSet("start", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	noBrowser := fs.Bool("no-browser", false, "do not open the browser, only print the login URL")
+	remote := fs.Bool("remote", false, "print a one-time login link for the remote listener (remote.public_url) to open on another machine")
 	cfg, cfgPath, err := loadConfig(fs, args)
 	if err != nil {
 		return err
@@ -197,6 +198,14 @@ func cmdStart(args []string, stdout, stderr io.Writer) error {
 		_, _ = fmt.Fprintf(stdout, "ADE daemon is already running (%s)\n", h.Version)
 	}
 
+	if *remote {
+		link, err := daemon.NewClient(cfg).RemoteLoginURL(ctx)
+		if err != nil {
+			return err
+		}
+		_, _ = fmt.Fprintf(stdout, "Open on the other machine (the link works once, for 2 minutes):\n  %s\n", link)
+		return nil
+	}
 	login, err := daemon.NewClient(cfg).LoginURL(ctx)
 	if err != nil {
 		return err

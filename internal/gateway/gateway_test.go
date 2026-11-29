@@ -134,10 +134,31 @@ func TestWorkspaceFromHost(t *testing.T) {
 		"ws-abc.example":     "",
 	}
 	for host, want := range cases {
-		got, ok := WorkspaceFromHost(host)
+		got, ok := WorkspaceFromHost(host, "")
 		if got != want || ok != (want != "") {
 			t.Errorf("%q → %q, %v; want %q", host, got, ok, want)
 		}
+	}
+	// Remote listener: only ws-<id>.<public host>, no longer localhost.
+	for host, want := range map[string]string{
+		"ws-abc.ade.example.lan":  "abc",
+		"WS-ABC.ADE.example.lan.": "abc",
+		"ws-abc.localhost":        "",
+		"ws-abc.evil.example.lan": "",
+		"ws-abc.xade.example.lan": "",
+		"ws-a.b.ade.example.lan":  "",
+		"ade.example.lan":         "",
+	} {
+		got, ok := WorkspaceFromHost(host, "ade.example.lan")
+		if got != want || ok != (want != "") {
+			t.Errorf("remote %q → %q, %v; want %q", host, got, ok, want)
+		}
+	}
+	if h := Host("abc", "ade.example.lan", "443"); h != "ws-abc.ade.example.lan" {
+		t.Errorf("Host = %q", h)
+	}
+	if h := Host("abc", "", "7000"); h != "ws-abc.localhost:7000" {
+		t.Errorf("Host = %q", h)
 	}
 }
 

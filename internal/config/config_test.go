@@ -120,6 +120,13 @@ func TestLoadRejectsInvalid(t *testing.T) {
 		"mcp-header-auth":    "mcp:\n  gh: { url: https://example.com/mcp, headers: { Authorization: x } }\n",
 		"mcp-header-space":   "mcp:\n  gh: { url: https://example.com/mcp, headers: { \"X A\": x } }\n",
 		"scm-azure-literal":  "scm:\n  azure: { token: abc123 }\n",
+		"remote-no-tls":      "remote: { listen: 0.0.0.0:7443, public_url: https://ade.example.lan:7443 }\n",
+		"remote-http":        "remote: { listen: 0.0.0.0:7443, public_url: http://ade.example.lan:7443, tls: { self_signed: true } }\n",
+		"remote-localhost":   "remote: { listen: 0.0.0.0:7443, public_url: https://localhost:7443, tls: { self_signed: true } }\n",
+		"remote-ip":          "remote: { listen: 0.0.0.0:7443, public_url: https://192.0.2.1:7443, tls: { self_signed: true } }\n",
+		"remote-path":        "remote: { listen: 0.0.0.0:7443, public_url: https://ade.example.lan/x, tls: { self_signed: true } }\n",
+		"remote-both-tls":    "remote: { listen: 0.0.0.0:7443, public_url: https://ade.example.lan, tls: { self_signed: true, cert_file: /a, key_file: /b } }\n",
+		"remote-same-listen": "listen: 127.0.0.1:7000\nremote: { listen: 127.0.0.1:7000, public_url: https://ade.example.lan, tls: { self_signed: true } }\n",
 		"mcp-header-newline": "mcp:\n  gh: { url: https://example.com/mcp, headers: { X-A: \"a\\nb\" } }\n",
 		"mcp-header-many":    "mcp:\n  gh:\n    url: https://example.com/mcp\n    headers:\n" + strings.Repeat("      X-H: x\n", 0) + manyHeaders(21),
 		"mcp-plain-token":    "mcp:\n  gh: { url: https://example.com/mcp, token: ghp_abc }\n",
@@ -285,5 +292,15 @@ func TestAzureToken(t *testing.T) {
 	c.SCM.Azure.Token = "env:ADE_TEST_AZURE_PAT"
 	if tok, err := c.AzureToken(); err != nil || tok != "pat" {
 		t.Errorf("AzureToken = %q, %v", tok, err)
+	}
+}
+
+func TestRemoteConfig(t *testing.T) {
+	r := &Remote{Listen: "0.0.0.0:7443", PublicURL: "https://ADE.example.lan", TLS: TLS{SelfSigned: true}}
+	if err := r.validate(); err != nil {
+		t.Fatal(err)
+	}
+	if h, p := r.PublicHost(); h != "ade.example.lan" || p != "443" {
+		t.Fatalf("PublicHost = %s %s", h, p)
 	}
 }
