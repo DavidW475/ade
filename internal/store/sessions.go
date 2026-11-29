@@ -79,6 +79,10 @@ type Session struct {
 	// MonthlyAllowUSD: after an approval the session may continue up to these monthly costs
 	// of the project.
 	MonthlyAllowUSD float64 `json:"monthly_allow_usd,omitempty"`
+	// UserDailyAllowUSD and UserMonthlyAllowUSD: after an admin's approval the session may
+	// continue up to these costs of its user today or this month (#142).
+	UserDailyAllowUSD   float64 `json:"user_daily_allow_usd,omitempty"`
+	UserMonthlyAllowUSD float64 `json:"user_monthly_allow_usd,omitempty"`
 	// ReadOnly: session of a read-only role of a factory (workspace read-only, M9).
 	ReadOnly  bool       `json:"read_only,omitempty"`
 	CreatedAt time.Time  `json:"created_at"`
@@ -89,7 +93,7 @@ type Session struct {
 const sessionCols = `s.id, s.workspace_id, w.project_id, s.adapter, s.task, s.command, s.model, s.permission_mode,
 	s.role, s.status, s.error, s.exit_code, s.resume_id, s.pid, s.cost_usd, s.created_at, s.updated_at, s.ended_at,
 	s.model_id, s.input_tokens, s.output_tokens, s.cache_read_tokens, s.cache_write_tokens, s.unpriced, s.metered,
-	s.budget_usd, s.monthly_allow_usd, s.read_only, s.created_by`
+	s.budget_usd, s.monthly_allow_usd, s.read_only, s.created_by, s.user_daily_allow_usd, s.user_monthly_allow_usd`
 
 const sessionFrom = ` FROM sessions s JOIN workspaces w ON w.id = s.workspace_id`
 
@@ -101,7 +105,8 @@ func scanSession(row interface{ Scan(...any) error }) (*Session, error) {
 	if err := row.Scan(&s.ID, &s.WorkspaceID, &s.ProjectID, &s.Adapter, &s.Task, &command, &s.Model,
 		&s.PermissionMode, &s.Role, &s.Status, &s.Error, &exit, &s.ResumeID, &s.PID, &s.CostUSD,
 		&created, &updated, &ended, &s.ModelID, &s.InputTokens, &s.OutputTokens, &s.CacheReadTokens,
-		&s.CacheWriteTokens, &s.Unpriced, &s.Metered, &s.BudgetUSD, &s.MonthlyAllowUSD, &s.ReadOnly, &s.CreatedBy); err != nil {
+		&s.CacheWriteTokens, &s.Unpriced, &s.Metered, &s.BudgetUSD, &s.MonthlyAllowUSD, &s.ReadOnly, &s.CreatedBy,
+		&s.UserDailyAllowUSD, &s.UserMonthlyAllowUSD); err != nil {
 		return nil, err
 	}
 	_ = json.Unmarshal([]byte(command), &s.Command)
@@ -215,6 +220,9 @@ type SessionUpdate struct {
 	Metered         *bool
 	BudgetUSD       *float64
 	MonthlyAllowUSD *float64
+	// UserDailyAllowUSD and UserMonthlyAllowUSD set the fields of the same name.
+	UserDailyAllowUSD   *float64
+	UserMonthlyAllowUSD *float64
 	// Ended sets ended_at to now; ClearEnded resets it (resume).
 	Ended      bool
 	ClearEnded bool
@@ -241,11 +249,13 @@ func (s *Store) UpdateSession(ctx context.Context, id string, u SessionUpdate) e
 		metered   = COALESCE(?, metered),
 		budget_usd = COALESCE(?, budget_usd),
 		monthly_allow_usd = COALESCE(?, monthly_allow_usd),
+		user_daily_allow_usd = COALESCE(?, user_daily_allow_usd),
+		user_monthly_allow_usd = COALESCE(?, user_monthly_allow_usd),
 		ended_at  = CASE WHEN ? THEN ? ELSE ended_at END,
 		updated_at = ?
 		WHERE id = ?`,
 		u.Status, u.Error, u.ClearExitCode, u.ExitCode, u.ResumeID, u.PID, u.Metered, u.BudgetUSD, u.MonthlyAllowUSD,
-		u.Ended || u.ClearEnded, ended, now, id)
+		u.UserDailyAllowUSD, u.UserMonthlyAllowUSD, u.Ended || u.ClearEnded, ended, now, id)
 	if err != nil {
 		return err
 	}

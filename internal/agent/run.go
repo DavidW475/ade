@@ -66,7 +66,10 @@ type run struct {
 	budgetUSD    float64
 	monthlyUSD   float64
 	monthlyAllow float64
-	pause        *budgetPause // set if a budget ends the run
+	// approved allowances of the user's budgets (user_daily, user_monthly)
+	userDailyAllow   float64
+	userMonthlyAllow float64
+	pause            *budgetPause // set if a budget ends the run
 }
 
 // launch registers the run and starts it in the background.
@@ -78,6 +81,7 @@ func (m *Manager) launch(sess *store.Session, a adapter.Adapter, ws *store.Works
 		projectID: ws.ProjectID, createdBy: sess.CreatedBy, adapter: a.Name(), model: spec.Model, turnBaseUSD: sess.CostUSD,
 		base:      adapter.Tokens{Input: sess.InputTokens, Output: sess.OutputTokens, CacheRead: sess.CacheReadTokens, CacheWrite: sess.CacheWriteTokens},
 		budgetUSD: sess.BudgetUSD, monthlyAllow: sess.MonthlyAllowUSD,
+		userDailyAllow: sess.UserDailyAllowUSD, userMonthlyAllow: sess.UserMonthlyAllowUSD,
 	}
 	if p, err := m.opts.Projects.Get(m.ctx, ws.ProjectID); err == nil {
 		r.monthlyUSD = p.Config.MonthlyBudget()

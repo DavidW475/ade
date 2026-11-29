@@ -112,6 +112,7 @@ var routePerms = map[string]routePerm{
 	"DELETE /api/me/sessions/{id}":      {permLogin, noScope},
 	"GET /api/adapters":                 {permLogin, noScope},
 	"GET /api/me/tokens":                {permLogin, noScope},
+	"GET /api/me/usage":                 {permLogin, noScope},
 	"POST /api/me/tokens":               {permLogin, noScope},
 	"DELETE /api/me/tokens/{id}":        {permLogin, noScope},
 	"GET /api/cli-login/{code}":         {permLogin, noScope},

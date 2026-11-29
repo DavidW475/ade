@@ -91,6 +91,8 @@ type UsageStore interface {
 	UsageTotal(ctx context.Context, f store.UsageFilter) (store.UsageTotal, error)
 	UsageByProject(ctx context.Context, since time.Time) (map[string]store.UsageTotal, error)
 	UsageByWorkspace(ctx context.Context, projectID string) (map[string]store.UsageTotal, error)
+	UsageByUser(ctx context.Context, f store.UsageFilter) (map[string]store.UsageTotal, error)
+	UsageByProjectOf(ctx context.Context, f store.UsageFilter) (map[string]store.UsageTotal, error)
 }
 
 // EgressStore is the part of the database for the network view.

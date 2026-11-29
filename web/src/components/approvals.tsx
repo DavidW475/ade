@@ -244,8 +244,8 @@ export function ApprovalCard({ a, showContext = true }: { a: Approval; showConte
       )}
       {budget && (
         <p className="hint">
-          {budget.scope === "monthly" ? "Monthly costs of the project" : "Costs of the session"}: {formatUSD(budget.spent_usd)} of{" "}
-          {formatUSD(budget.limit_usd)}. The agent is paused.
+          {budgetScopeText(budget)}: {formatUSD(budget.spent_usd)} of {formatUSD(budget.limit_usd)}. The agent is paused.
+          {(budget.scope === "user_daily" || budget.scope === "user_monthly") && pending && " Only an admin can raise a user's budget."}
           {pending && ` “Raise budget” allows another ${formatUSD(budget.step_usd)} and resumes it.`}
         </p>
       )}
@@ -415,4 +415,17 @@ export function NotificationToggle() {
       Enable notifications
     </button>
   );
+}
+
+function budgetScopeText(b: BudgetApprovalDetail): string {
+  switch (b.scope) {
+    case "monthly":
+      return "Monthly costs of the project";
+    case "user_daily":
+      return `Costs of ${b.user ?? "the user"} today`;
+    case "user_monthly":
+      return `Costs of ${b.user ?? "the user"} this month`;
+    default:
+      return "Costs of the session";
+  }
 }
